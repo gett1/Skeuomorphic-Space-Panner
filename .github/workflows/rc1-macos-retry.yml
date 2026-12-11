@@ -1,0 +1,119 @@
+name: SSP 1.1.1 RC1 - macOS retry
+on:
+  push:
+    branches: [qa/1.1.1-rc1-macos]
+permissions:
+  contents: read
+jobs:
+  macos:
+    name: macOS ${{ matrix.cpu }} - VST3 AU Standalone
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 65
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-15-intel
+            cpu: x86_64
+          - runner: macos-26
+            cpu: arm64
+    defaults:
+      run:
+        shell: bash
+        working-directory: macos
+    steps:
+      - uses: actions/checkout@v4
+      - name: Confirm native runner and restore RC1
+        run: |
+          test "$(uname -m)" = "${{ matrix.cpu }}"
+          python3 ../qa/prepare_rc1.py
+          # Original verifier is intentionally strict. Only update the
+          # expected version in this QA checkout; retain all identity checks.
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path('scripts/verifica_bundle_macos.py')
+          s = p.read_text()
+          assert s.count('1.1.0') == 2, 'Unexpected original verifier'
+          p.write_text(s.replace('1.1.0', '1.1.1'))
+          print('Bundle validator now requires 1.1.1; all identity checks retained.')
+          PY
+          xcodebuild -version
+      - name: Compile native VST3 AU and Standalone
+        run: |
+          cmake -S . -B build -G Xcode \
+            -DCMAKE_OSX_ARCHITECTURES="${{ matrix.cpu }}" \
+            -DCMAKE_OSX_DEPLOYMENT_TARGET=12.0 \
+            -DCMAKE_XCODE_ATTRIBUTE_CODE_SIGNING_ALLOWED=NO
+          set -o pipefail
+          cmake --build build --config Release --parallel 2 2>&1 | tee build-report.txt
+      - name: Prepare QA-only bundles and test installer
+        run: |
+          set -euo pipefail
+          mkdir -p dist/VST3 dist/AU dist/Standalone
+          vst="build/SpacePanner_artefacts/Release/VST3/Skeuomorphic Space Panner.vst3"
+          au="build/SpacePanner_artefacts/Release/AU/Skeuomorphic Space Panner.component"
+          app="build/SpacePanner_artefacts/Release/Standalone/Skeuomorphic Space Panner.app"
+          test -d "$vst" && test -d "$au" && test -d "$app"
+          cp -R "$vst" dist/VST3/
+          cp -R "$au" dist/AU/
+          cp -R "$app" dist/Standalone/
+          cp INSTALLAZIONE_MACOS.txt dist/
+          cp Resources/OFL.txt dist/PixelifySans-OFL.txt
+          printf '%s\n' 'RC1 QA only: public neutral graphical assets; ad-hoc signed, not notarized. Do not distribute as a final update.' > dist/QA-ONLY.txt
+          python3 scripts/verifica_bundle_macos.py dist "${{ matrix.cpu }}" | tee bundle-report.txt
+          bash scripts/package_macos.sh "${{ matrix.cpu }}"
+          ditto -c -k --keepParent dist "SSP-1.1.1-RC1-macOS-${{ matrix.cpu }}-QA.zip"
+      - name: Install QA package on disposable native runner and validate AU
+        run: |
+          set -euo pipefail
+          pkg="$(find dist -maxdepth 1 -name '*-Installer.pkg' -print -quit)"
+          test -n "$pkg"
+          sudo installer -pkg "$pkg" -target / 2>&1 | tee installer-report.txt
+          for bundle in \
+            "/Library/Audio/Plug-Ins/Components/Skeuomorphic Space Panner.component" \
+            "/Library/Audio/Plug-Ins/VST3/Skeuomorphic Space Panner.vst3" \
+            "/Applications/Skeuomorphic Space Panner.app"; do
+            test -d "$bundle"
+            codesign --verify --deep --strict --verbose=2 "$bundle"
+          done
+          killall AudioComponentRegistrar 2>/dev/null || true
+          sleep 3
+          auval -v aufx Spnr Gett 2>&1 | tee auval-report.txt
+          grep -q 'AU VALIDATION SUCCEEDED' auval-report.txt
+      - name: Native VST3 validation with pluginval
+        run: |
+          set -euo pipefail
+          curl -fL --retry 3 https://github.com/Tracktion/pluginval/releases/download/v1.0.4/pluginval_macOS.zip -o pluginval.zip
+          mkdir -p pluginval-unpacked
+          ditto -x -k pluginval.zip pluginval-unpacked
+          executable="$(find pluginval-unpacked -type f -path '*/Contents/MacOS/pluginval' -print -quit)"
+          test -n "$executable"
+          chmod +x "$executable"
+          lipo -archs "$executable" | tee pluginval-architecture.txt
+          if ! grep -qw "${{ matrix.cpu }}" pluginval-architecture.txt; then
+            echo "Building pinned pluginval from source for the native CPU"
+            git clone --depth 1 --branch v1.0.4 --recurse-submodules --shallow-submodules https://github.com/Tracktion/pluginval.git pluginval-source
+            cmake -S pluginval-source -B pluginval-build -G Xcode -DCMAKE_OSX_ARCHITECTURES="${{ matrix.cpu }}" -DCMAKE_XCODE_ATTRIBUTE_CODE_SIGNING_ALLOWED=NO -DCMAKE_POLICY_VERSION_MINIMUM=3.5
+            cmake --build pluginval-build --config Release --parallel 2
+            executable="$(find pluginval-build -type f -path '*/Contents/MacOS/pluginval' -print -quit)"
+            test -n "$executable"
+            codesign --force --deep --sign - "$(dirname "$(dirname "$(dirname "$executable")")")"
+            lipo -archs "$executable" | tee pluginval-architecture.txt
+            grep -qw "${{ matrix.cpu }}" pluginval-architecture.txt
+          fi
+          vst="$(find dist/VST3 -type d -name '*.vst3' -print -quit)"
+          "$executable" --validate-in-process --skip-gui-tests --strictness-level 5 "$vst" 2>&1 | tee pluginval-report.txt
+      - name: Upload native macOS QA package and evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: SSP-1.1.1-RC1-macOS-${{ matrix.cpu }}-QA
+          path: |
+            macos/SSP-1.1.1-RC1-macOS-${{ matrix.cpu }}-QA.zip
+            macos/build-report.txt
+            macos/bundle-report.txt
+            macos/installer-report.txt
+            macos/auval-report.txt
+            macos/pluginval-report.txt
+            macos/pluginval-architecture.txt
+          retention-days: 7
