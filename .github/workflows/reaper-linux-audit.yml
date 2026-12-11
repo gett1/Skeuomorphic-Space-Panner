@@ -1,0 +1,160 @@
+name: Linux REAPER DSP verification
+on:
+  push:
+    branches: [qa/reaper-linux-1.1.0]
+permissions:
+  contents: read
+jobs:
+  reaper:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Linux build and host dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cmake ninja-build pkg-config libasound2-dev libjack-jackd2-dev libfreetype6-dev libfontconfig1-dev libx11-dev libxext-dev libxinerama-dev libxrandr-dev libxcursor-dev libxcomposite-dev libxrender-dev libgl1-mesa-dev libgtk-3-dev xvfb xauth xdotool
+          curl -fL --retry 2 https://www.reaper.fm/files/7.x/reaper778_linux_x86_64.tar.xz -o /tmp/reaper.tar.xz
+          tar -xf /tmp/reaper.tar.xz -C /tmp
+          test -x /tmp/reaper_linux_x86_64/REAPER/reaper
+      - name: Build original public DSP with JUCE
+        run: |
+          cmake -S macos -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+          cmake --build build --target SpacePanner_VST3 --parallel 2
+          mkdir -p "$HOME/.vst3" audit
+          find build -type d -name '*.vst3' -print -exec cp -r '{}' "$HOME/.vst3/" \; -prune
+          test -n "$(find "$HOME/.vst3" -name '*.so' -print -quit)"
+          find "$HOME/.vst3" -name '*.so' -exec sha256sum '{}' \;
+      - name: Create deterministic stereo input and REAPER project generator
+        run: |
+          python3 - <<'PY'
+          import math, struct, wave
+          from pathlib import Path
+          for sr in (44100,48000,96000):
+              p=Path('audit')/f'input_{sr}.wav'
+              with wave.open(str(p),'wb') as w:
+                  w.setparams((2,2,sr,0,'NONE','not compressed'))
+                  first=bytearray()
+                  for i in range(sr//2):
+                      first+=struct.pack('<hh',int(2000*math.sin(2*math.pi*440*i/sr)),int(2000*math.sin(2*math.pi*330*i/sr)))
+                  w.writeframes(first)
+                  for i in range(60): w.writeframes(b'\0'*(4*sr if i<59 else 2*sr))
+          PY
+          cat > audit/setup.lua <<'LUA'
+          local root = os.getenv("AUDIT_DIR")
+          local sr = tonumber(os.getenv("AUDIT_SR"))
+          local label = os.getenv("AUDIT_LABEL")
+          local function log(s)
+            local f=assert(io.open(root.."/"..label..".log","a")); f:write(s.."\n"); f:close()
+          end
+          local ok,err=xpcall(function()
+            log("REAPER "..reaper.GetAppVersion())
+            reaper.InsertTrackAtIndex(0,true)
+            local tr=reaper.GetTrack(0,0)
+            reaper.SetOnlyTrackSelected(tr)
+            reaper.InsertMedia(root.."/input_"..sr..".wav",0)
+            local fx=reaper.TrackFX_AddByName(tr,"VST3: Skeuomorphic Space Panner (gett1)",false,-1)
+            if fx<0 then fx=reaper.TrackFX_AddByName(tr,"Skeuomorphic Space Panner",false,-1) end
+            assert(fx>=0,"VST3 not found")
+            local _,name=reaper.TrackFX_GetFXName(tr,fx,"")
+            log("FX="..name)
+            local values={["Pos X"]=0.275,["Pos Y"]=0.43,["Pos Z (Depth)"]=0.5,["Room Size"]=(1-0.1)/1.4,["ER Level"]=1}
+            for p=0,reaper.TrackFX_GetNumParams(tr,fx)-1 do
+              local _,n=reaper.TrackFX_GetParamName(tr,fx,p,"")
+              if values[n] then
+                reaper.TrackFX_SetParamNormalized(tr,fx,p,values[n])
+                log(n.."="..reaper.TrackFX_GetParamNormalized(tr,fx,p))
+                values[n]=nil
+              end
+            end
+            assert(next(values)==nil,"Required parameters missing")
+            reaper.GetSetProjectInfo(0,"PROJECT_SRATE",sr,true)
+            reaper.GetSetProjectInfo(0,"PROJECT_SRATE_USE",1,true)
+            reaper.GetSetProjectInfo(0,"RENDER_SRATE",sr,true)
+            reaper.GetSetProjectInfo(0,"RENDER_CHANNELS",2,true)
+            reaper.GetSetProjectInfo(0,"RENDER_SETTINGS",0,true)
+            reaper.GetSetProjectInfo(0,"RENDER_BOUNDSFLAG",1,true)
+            reaper.GetSetProjectInfo_String(0,"RENDER_FILE",root,true)
+            reaper.GetSetProjectInfo_String(0,"RENDER_PATTERN",label,true)
+            reaper.GetSetProjectInfo_String(0,"RENDER_FORMAT","ZXZhdxgAAA==",true)
+            reaper.Main_SaveProjectEx(0,root.."/"..label..".rpp",0)
+            log("PROJECT_SAVED")
+          end,debug.traceback)
+          if not ok then log("ERROR "..err) end
+          reaper.Main_OnCommand(40004,0)
+          LUA
+          cat > audit/render.sh <<'SH'
+          #!/usr/bin/env bash
+          set -euo pipefail
+          export AUDIT_DIR="$PWD/audit"
+          export AUDIT_SR="$1" AUDIT_LABEL="$2"
+          reaper=/tmp/reaper_linux_x86_64/REAPER/reaper
+          cfg="$AUDIT_DIR/$AUDIT_LABEL.ini"
+          printf '[REAPER]\n\nvstpath64=%s/.vst3\n' "$HOME" > "$cfg"
+          # The GUI runs on an isolated virtual display. No physical audio output.
+          timeout 90s xvfb-run -a "$reaper" -cfgfile "$cfg" -newinst -nosplash -ignoreerrors -new "$AUDIT_DIR/setup.lua" > "$AUDIT_DIR/$AUDIT_LABEL.setup.stdout" 2>&1 || true
+          cat "$AUDIT_DIR/$AUDIT_LABEL.log"
+          grep -q PROJECT_SAVED "$AUDIT_DIR/$AUDIT_LABEL.log"
+          test -s "$AUDIT_DIR/$AUDIT_LABEL.rpp"
+          timeout 180s xvfb-run -a "$reaper" -cfgfile "$cfg" -newinst -nosplash -ignoreerrors -renderproject "$AUDIT_DIR/$AUDIT_LABEL.rpp" > "$AUDIT_DIR/$AUDIT_LABEL.render.stdout" 2>&1
+          test -s "$AUDIT_DIR/$AUDIT_LABEL.wav"
+          python3 - "$AUDIT_DIR/$AUDIT_LABEL.wav" <<'PY'
+          import sys,wave,struct
+          with wave.open(sys.argv[1],'rb') as w:
+              sr=w.getframerate(); sw=w.getsampwidth(); ch=w.getnchannels()
+              assert ch==2
+              n=0; loud=0; peak=0; lastpeak=0; length=w.getnframes()
+              while True:
+                  b=w.readframes(8192)
+                  if not b: break
+                  for i in range(0,len(b),sw*ch):
+                      p=max(abs(int.from_bytes(b[i+j*sw:i+(j+1)*sw],'little',signed=True)) for j in range(ch))/(1<<(8*sw-1))
+                      peak=max(peak,p)
+                      if n>=sr*2: loud+=p>=0.999
+                      if n>=length-sr: lastpeak=max(lastpeak,p)
+                      n+=1
+              print(f"rate={sr} frames={n} peak={peak} fullscale_after_2s={loud} last_second_peak={lastpeak}")
+              assert n>=sr*55
+          PY
+          SH
+          chmod +x audit/render.sh
+      - name: Render original in REAPER at three sample rates
+        run: |
+          for sr in 44100 48000 96000; do
+            audit/render.sh "$sr" "original_$sr" | tee "audit/original_$sr.metrics"
+          done
+      - name: Instrument logical boundary read in separate diagnostic build
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          p=Path('macos/Source/PluginProcessor.cpp')
+          s=p.read_text()
+          s='#include <cstdio>\n#include <limits>\n'+s
+          a='float tapR = dDataR[id1] + frac * (dDataR[id2] - dDataR[id1]);'
+          assert a in s
+          s=s.replace(a, '''float tapR = dDataR[id1] + frac * (dDataR[id2] - dDataR[id1]);
+                  if (id1 == dBufSize) {
+                      static bool fired = false;
+                      if (!fired) {
+                          std::fprintf(stderr, "QA: logical boundary reached, injecting one NaN tap\\n");
+                          tapR = std::numeric_limits<float>::quiet_NaN();
+                          fired = true;
+                      }
+                  }''')
+          p.write_text(s)
+          PY
+          cmake --build build --target SpacePanner_VST3 --parallel 2
+          find build -type d -name '*.vst3' -exec cp -r '{}' "$HOME/.vst3/" \; -prune
+      - name: Render diagnostic fault injection in REAPER
+        run: |
+          audit/render.sh 48000 injected_48000 | tee audit/injected_48000.metrics
+      - name: Upload logs and project evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: reaper-linux-evidence
+          path: |
+            audit/*.log
+            audit/*.stdout
+            audit/*.metrics
+            audit/*.rpp
