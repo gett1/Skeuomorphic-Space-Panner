@@ -1,6 +1,7 @@
 #pragma once
 #include <JuceHeader.h>
 #include <atomic>
+#include "../../shared/editor/PadEdit.h"
 
 class GettoneSpacePannerProcessor : public juce::AudioProcessor
 {
@@ -10,6 +11,7 @@ public:
 
     void prepareToPlay(double sampleRate, int samplesPerBlock) override;
     void releaseResources() override;
+    void reset() override;
     bool isBusesLayoutSupported(const BusesLayout&) const override;
     void processBlock(juce::AudioBuffer<float>&, juce::MidiBuffer&) override;
 
@@ -29,6 +31,19 @@ public:
     void setStateInformation(const void* data, int sizeInBytes) override;
 
     juce::AudioProcessorValueTreeState treeState;
+    ssp::PadEditHost padEditHost;
+    ssp::PadPreview padPreview;
+
+    ssp::PadPreview::Position getPadPosition() noexcept
+    {
+        if (auto preview = padPreview.get())
+            return *preview;
+
+        return { treeState.getRawParameterValue("posX")->load(),
+                 treeState.getRawParameterValue("posY")->load() };
+    }
+
+    juce::VST3ClientExtensions* getVST3ClientExtensions() override { return &padEditHost; }
 
     std::array<std::atomic<float>, 1024> scopeL{};
     std::array<std::atomic<float>, 1024> scopeR{};
@@ -42,6 +57,14 @@ private:
     std::array<juce::dsp::StateVariableTPTFilter<float>, 2> elevationFilters;
     juce::dsp::ProcessorChain<juce::dsp::StateVariableTPTFilter<float>, juce::dsp::Reverb> fxChain;
 
+    // Runtime recovery only; all public parameters and IDs stay unchanged.
+    void clearDspState() noexcept;
+    void failClosed(juce::AudioBuffer<float>&, bool dspTouched = true) noexcept;
+    void applyRecoveryFade(juce::AudioBuffer<float>&) noexcept;
+    bool prepared = false;
+    bool faultLatched = false;
+    int recoverySamples = 0;
+    int recoveryRemaining = 0;
     juce::dsp::Limiter<float> safetyLimiter;
     juce::SmoothedValue<float, juce::ValueSmoothingTypes::Linear> smoothedX, smoothedY, smoothedZ;
     float currentSampleRate = 44100.0f;

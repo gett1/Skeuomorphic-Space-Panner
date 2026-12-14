@@ -202,6 +202,9 @@ GettoneSpacePannerEditor::GettoneSpacePannerEditor(GettoneSpacePannerProcessor& 
 
     setResizable(true, true);
     setResizeLimits(500, 400, 1200, 960);
+    updateControls = std::make_unique<gett1::updates::UpdateNotificationComponent>(
+        JucePlugin_VersionString, pixelTypeface(), ivory, brass);
+    addAndMakeVisible(*updateControls);
     setSize(680, 520);
 
     auto& randomGenerator = juce::Random::getSystemRandom();
@@ -213,6 +216,7 @@ GettoneSpacePannerEditor::GettoneSpacePannerEditor(GettoneSpacePannerProcessor& 
 }
 
 GettoneSpacePannerEditor::~GettoneSpacePannerEditor() {
+    padEdit.finish();
     stopTimer();
     setLookAndFeel(nullptr);
 }
@@ -453,8 +457,7 @@ void GettoneSpacePannerEditor::paint(juce::Graphics& g)
         g.setColour(accentColor.withAlpha(0.7f));
         g.strokePath(lissajous, juce::PathStrokeType(3.5f, juce::PathStrokeType::curved));
 
-        float curX = audioProcessor.treeState.getRawParameterValue("posX")->load();
-        float curY = audioProcessor.treeState.getRawParameterValue("posY")->load();
+        const auto [curX, curY] = audioProcessor.getPadPosition();
         float curZ = audioProcessor.treeState.getRawParameterValue("posZ")->load();
         float baseSize = juce::jmap(curZ, 0.0f, 1.0f, 45.0f, 12.0f);
 
@@ -657,22 +660,24 @@ void GettoneSpacePannerEditor::resized()
     place(sendModeButton, { 590, 443, 50, 26 });
     place(erLevelSlider, { 705, 455, 260, 20 });
     erLevelSlider.setVisible(isAdvancedPanelOpen);
+    if (updateControls)
+        updateControls->place(transform);
 }
 
 void GettoneSpacePannerEditor::updateParametersFromMouse(juce::Point<float> m)
 {
-    if (audioProcessor.treeState.getRawParameterValue("bypass")->load() > 0.5f) return;
+    if (audioProcessor.treeState.getRawParameterValue("bypass")->load() > 0.5f)
+        return;
 
-    juce::Rectangle<float> screenArea(105.0f, 75.0f, 465.0f, 400.0f);
-
-    if (draggedNodeIndex == -1) {
-        juce::Rectangle<float> scopeBounds = screenArea.reduced(20.0f);
-        audioProcessor.treeState.getParameter("posX")->setValueNotifyingHost(audioProcessor.treeState.getParameter("posX")->convertTo0to1(juce::jlimit(-1.0f, 1.0f, juce::jmap((float)m.x, scopeBounds.getX(), scopeBounds.getRight(), -1.0f, 1.0f))));
-        audioProcessor.treeState.getParameter("posY")->setValueNotifyingHost(audioProcessor.treeState.getParameter("posY")->convertTo0to1(juce::jlimit(-1.0f, 1.0f, juce::jmap((float)m.y, scopeBounds.getBottom(), scopeBounds.getY(), -1.0f, 1.0f))));
-    }
+    const auto scopeBounds = juce::Rectangle<float>(105.0f, 75.0f, 465.0f, 400.0f).reduced(20.0f);
+    const auto x = juce::jlimit(-1.0f, 1.0f, juce::jmap(m.x, scopeBounds.getX(), scopeBounds.getRight(), -1.0f, 1.0f));
+    const auto y = juce::jlimit(-1.0f, 1.0f, juce::jmap(m.y, scopeBounds.getBottom(), scopeBounds.getY(), -1.0f, 1.0f));
+    padEdit.move(x, y);
 }
 
 void GettoneSpacePannerEditor::mouseDown(const juce::MouseEvent& e) {
+    padEdit.finish();
+    draggedNodeIndex = -1;
     const auto pos = e.position.transformedBy(layoutTransform().inverted());
     if (isAdvancedPanelOpen) {
         juce::Rectangle<float> advScreen(695.0f, 140.0f, 280.0f, 280.0f);
@@ -681,7 +686,6 @@ void GettoneSpacePannerEditor::mouseDown(const juce::MouseEvent& e) {
             float normMouseY = (pos.y - advScreen.getY()) / advScreen.getHeight();
 
             float minDistance = 999.0f;
-            draggedNodeIndex = -1;
 
             for (int i = 1; i <= 4; ++i) {
                 float nx = audioProcessor.treeState.getRawParameterValue("node" + juce::String(i) + "X")->load();
@@ -693,10 +697,20 @@ void GettoneSpacePannerEditor::mouseDown(const juce::MouseEvent& e) {
                     draggedNodeIndex = i;
                 }
             }
+            if (draggedNodeIndex != -1) {
+                const auto node = "node" + juce::String(draggedNodeIndex);
+                padEdit.select(*audioProcessor.treeState.getParameter(node + "X"),
+                               *audioProcessor.treeState.getParameter(node + "Y"));
+            }
             return;
         }
     }
-    updateParametersFromMouse(pos);
+
+    if (juce::Rectangle<float>(105.0f, 75.0f, 465.0f, 400.0f).contains(pos)) {
+        padEdit.select(*audioProcessor.treeState.getParameter("posX"),
+                       *audioProcessor.treeState.getParameter("posY"), &audioProcessor.padPreview);
+        updateParametersFromMouse(pos);
+    }
 }
 
 void GettoneSpacePannerEditor::mouseDrag(const juce::MouseEvent& e) {
@@ -707,14 +721,14 @@ void GettoneSpacePannerEditor::mouseDrag(const juce::MouseEvent& e) {
         float mx = juce::jlimit(0.0f, 1.0f, (pos.x - advScreen.getX()) / advScreen.getWidth());
         float my = juce::jlimit(0.0f, 1.0f, (pos.y - advScreen.getY()) / advScreen.getHeight());
 
-        audioProcessor.treeState.getParameter("node" + juce::String(draggedNodeIndex) + "X")->setValueNotifyingHost(mx);
-        audioProcessor.treeState.getParameter("node" + juce::String(draggedNodeIndex) + "Y")->setValueNotifyingHost(my);
+        padEdit.move(mx, my);
         return;
     }
     updateParametersFromMouse(pos);
 }
 
-void GettoneSpacePannerEditor::mouseUp(const juce::MouseEvent& e) {
+void GettoneSpacePannerEditor::mouseUp(const juce::MouseEvent&) {
+    padEdit.finish();
     draggedNodeIndex = -1;
 }
 

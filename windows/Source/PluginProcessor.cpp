@@ -1,5 +1,21 @@
 #include "PluginProcessor.h"
 #include "PluginEditor.h"
+#include "DspSafety.h"
+#include <algorithm>
+
+namespace
+{
+    bool safeBlock(const juce::AudioBuffer<float>& buffer, float limit = ssp_safety::maxInternalMagnitude) noexcept
+    {
+        for (int ch = 0; ch < buffer.getNumChannels(); ++ch)
+        {
+            const auto* data = buffer.getReadPointer(ch);
+            for (int i = 0; i < buffer.getNumSamples(); ++i)
+                if (!ssp_safety::inRange(data[i], -limit, limit)) return false;
+        }
+        return true;
+    }
+}
 
 GettoneSpacePannerProcessor::GettoneSpacePannerProcessor()
 #ifndef JucePlugin_PreferredChannelConfigurations
@@ -21,7 +37,60 @@ int GettoneSpacePannerProcessor::getCurrentProgram() { return 0; }
 void GettoneSpacePannerProcessor::setCurrentProgram(int) {}
 const juce::String GettoneSpacePannerProcessor::getProgramName(int) { return {}; }
 void GettoneSpacePannerProcessor::changeProgramName(int, const juce::String&) {}
-void GettoneSpacePannerProcessor::releaseResources() {}
+void GettoneSpacePannerProcessor::releaseResources() { prepared = false; }
+
+void GettoneSpacePannerProcessor::clearDspState() noexcept
+{
+    if (!prepared) return;
+    delayBuffer.clear();
+    delayWritePosition = 0;
+    for (auto& filter : elevationFilters) filter.reset();
+    fxChain.reset();
+    safetyLimiter.reset();
+    // Retain the last valid targets across host reset or fault recovery.
+    // Never allow a non-finite target to survive a reset.
+    const auto resetRamp = [](auto& ramp, float lo, float hi, float fallback)
+    {
+        const float target = ramp.getTargetValue();
+        ramp.setCurrentAndTargetValue(ssp_safety::inRange(target, lo, hi) ? target : fallback);
+    };
+    resetRamp(smoothedX, -1.0f, 1.0f, 0.0f);
+    resetRamp(smoothedY, -1.0f, 1.0f, 0.0f);
+    resetRamp(smoothedZ, 0.0f, 1.0f, 0.0f);
+    for (auto& node : smoothedNodes) resetRamp(node, 0.0f, 1.0f, 0.0f);
+}
+
+void GettoneSpacePannerProcessor::reset()
+{
+    clearDspState();
+    faultLatched = false;
+    recoveryRemaining = 0;
+    peakL.store(0.0f); peakR.store(0.0f);
+    for (auto& v : scopeL) v.store(0.0f, std::memory_order_relaxed);
+    for (auto& v : scopeR) v.store(0.0f, std::memory_order_relaxed);
+    scopeIndex.store(0, std::memory_order_release);
+}
+
+void GettoneSpacePannerProcessor::failClosed(juce::AudioBuffer<float>& buffer, bool dspTouched) noexcept
+{
+    buffer.clear();
+    // Invalid upstream blocks/parameters cannot repeatedly clear a large
+    // delay line if the DSP has already been reset and was not touched.
+    if (!faultLatched || dspTouched) reset();
+    faultLatched = true;
+    recoveryRemaining = recoverySamples;
+}
+
+void GettoneSpacePannerProcessor::applyRecoveryFade(juce::AudioBuffer<float>& buffer) noexcept
+{
+    if (recoveryRemaining <= 0 || recoverySamples <= 0) return;
+    const int count = std::min(recoveryRemaining, buffer.getNumSamples());
+    if (count <= 0) return;
+    const float start = 1.0f - static_cast<float>(recoveryRemaining) / recoverySamples;
+    recoveryRemaining -= count;
+    const float end = 1.0f - static_cast<float>(recoveryRemaining) / recoverySamples;
+    buffer.applyGainRamp(0, count, start, end);
+}
 
 bool GettoneSpacePannerProcessor::isBusesLayoutSupported(const BusesLayout& layout) const
 {
@@ -80,7 +149,14 @@ juce::AudioProcessorValueTreeState::ParameterLayout GettoneSpacePannerProcessor:
 
 void GettoneSpacePannerProcessor::prepareToPlay(double sampleRate, int samplesPerBlock)
 {
+    prepared = false;
+    faultLatched = false;
+    recoveryRemaining = 0;
+    // Avoid invalid sample rates and unbounded allocations supplied by a host.
+    if (!std::isfinite(sampleRate) || sampleRate < 8000.0 || sampleRate > 768000.0
+        || samplesPerBlock <= 0 || getTotalNumOutputChannels() != 2) return;
     currentSampleRate = (float)sampleRate;
+    recoverySamples = std::max(1, static_cast<int>(sampleRate * 0.005));
     juce::dsp::ProcessSpec spec;
     spec.sampleRate = sampleRate;
     spec.maximumBlockSize = samplesPerBlock;
@@ -113,54 +189,81 @@ void GettoneSpacePannerProcessor::prepareToPlay(double sampleRate, int samplesPe
     safetyLimiter.setRelease(10.0f);
 
     smoothedX.reset(sampleRate, 0.15); smoothedY.reset(sampleRate, 0.15); smoothedZ.reset(sampleRate, 0.15);
+    prepared = true;
 }
 
 void GettoneSpacePannerProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiBuffer&)
 {
     juce::ScopedNoDenormals noDenormals;
-    auto totalNumInputChannels = getTotalNumInputChannels();
-    auto totalNumOutputChannels = getTotalNumOutputChannels();
-    for (auto i = totalNumInputChannels; i < totalNumOutputChannels; ++i)
-        buffer.clear(i, 0, buffer.getNumSamples());
+    if (!prepared || buffer.getNumChannels() != 2 || getTotalNumInputChannels() != 2
+        || getTotalNumOutputChannels() != 2)
+    { failClosed(buffer, false); return; }
+    if (buffer.getNumSamples() == 0) return;
+    if (const auto* playHead = getPlayHead())
+    {
+        const auto transport = playHead->getPosition();
+        padPreview.transportPlaying.store(!transport || transport->getIsPlaying() || transport->getIsRecording(),
+                                          std::memory_order_relaxed);
+    }
+    else
+        padPreview.transportPlaying.store(true, std::memory_order_relaxed);
+    if (!safeBlock(buffer)) { failClosed(buffer, false); return; }
 
-    bool isBypassed = treeState.getRawParameterValue("bypass")->load() > 0.5f;
-
+    const auto value = [this](const char* id) noexcept
+    { return treeState.getRawParameterValue(id)->load(); };
+    const float bypass = value("bypass");
+    if (!ssp_safety::inRange(bypass, 0.0f, 1.0f)) { failClosed(buffer, false); return; }
+    const bool isBypassed = bypass > 0.5f;
     if (isBypassed) {
         juce::dsp::AudioBlock<float> audioBlock(buffer);
         juce::dsp::ProcessContextReplacing<float> context(audioBlock);
         safetyLimiter.process(context);
+        if (!safeBlock(buffer, 1.0f)) { failClosed(buffer); return; }
+        applyRecoveryFade(buffer);
+        faultLatched = false;
         peakL.store(buffer.getMagnitude(0, 0, buffer.getNumSamples()));
-        if (buffer.getNumChannels() > 1) peakR.store(buffer.getMagnitude(1, 0, buffer.getNumSamples()));
+        peakR.store(buffer.getMagnitude(1, 0, buffer.getNumSamples()));
         return;
     }
 
-    float inGainDB = treeState.getRawParameterValue("inGain")->load();
+    // Read each atomic parameter once. Validate before using it, especially
+    // before converting the theme or a fractional delay to an integer.
+    const float inGainDB = value("inGain"), outGainDB = value("outGain");
+    const float sizeMultiplier = value("revSize"), stereoWidth = value("width");
+    const float theme = value("theme"), send = value("sendMode"), erLevel = value("erLevel");
+    const auto [x, y] = getPadPosition();
+    const float z = value("posZ");
+    const std::array<float, 8> nodes {{ value("node1X"), value("node1Y"),
+        value("node2X"), value("node2Y"), value("node3X"), value("node3Y"),
+        value("node4X"), value("node4Y") }};
+    using ssp_safety::inRange;
+    if (!inRange(inGainDB,-24.0f,24.0f) || !inRange(outGainDB,-24.0f,24.0f)
+        || !inRange(sizeMultiplier,0.1f,1.5f) || !inRange(stereoWidth,0.0f,1.0f)
+        || !inRange(theme,0.0f,4.0f) || !inRange(send,0.0f,1.0f)
+        || !inRange(erLevel,0.0f,1.0f) || !inRange(x,-1.0f,1.0f)
+        || !inRange(y,-1.0f,1.0f) || !inRange(z,0.0f,1.0f))
+    { failClosed(buffer, false); return; }
+    for (const float v : nodes)
+        if (!inRange(v,0.0f,1.0f)) { failClosed(buffer, false); return; }
+    const int themeChoice = static_cast<int>(theme);
+    const bool sendMode = send > 0.5f;
     buffer.applyGain(juce::Decibels::decibelsToGain(inGainDB));
+    if (!safeBlock(buffer)) { failClosed(buffer); return; }
 
-    float sizeMultiplier = treeState.getRawParameterValue("revSize")->load();
-    float stereoWidth = treeState.getRawParameterValue("width")->load();
-    int themeChoice = (int)treeState.getRawParameterValue("theme")->load();
-    bool sendMode = treeState.getRawParameterValue("sendMode")->load() > 0.5f;
-
-    // Caricamento del parametro erLevel
-    float erLevel = treeState.getRawParameterValue("erLevel")->load();
-
-    smoothedX.setTargetValue(treeState.getRawParameterValue("posX")->load());
-    smoothedY.setTargetValue(treeState.getRawParameterValue("posY")->load());
-    smoothedZ.setTargetValue(treeState.getRawParameterValue("posZ")->load());
-    float currentZ = smoothedZ.getCurrentValue();
-
-    smoothedNodes[0].setTargetValue(treeState.getRawParameterValue("node1X")->load());
-    smoothedNodes[1].setTargetValue(treeState.getRawParameterValue("node1Y")->load());
-    smoothedNodes[2].setTargetValue(treeState.getRawParameterValue("node2X")->load());
-    smoothedNodes[3].setTargetValue(treeState.getRawParameterValue("node2Y")->load());
-    smoothedNodes[4].setTargetValue(treeState.getRawParameterValue("node3X")->load());
-    smoothedNodes[5].setTargetValue(treeState.getRawParameterValue("node3Y")->load());
-    smoothedNodes[6].setTargetValue(treeState.getRawParameterValue("node4X")->load());
-    smoothedNodes[7].setTargetValue(treeState.getRawParameterValue("node4Y")->load());
+    smoothedX.setTargetValue(x);
+    smoothedY.setTargetValue(y);
+    smoothedZ.setTargetValue(z);
+    // Linear ramps can accumulate tiny rounding errors near endpoints.
+    const float rawZ = smoothedZ.getCurrentValue();
+    if (!ssp_safety::finite(rawZ)) { failClosed(buffer); return; }
+    const float currentZ = juce::jlimit(0.0f, 1.0f, rawZ);
+    for (size_t i = 0; i < nodes.size(); ++i) smoothedNodes[i].setTargetValue(nodes[i]);
 
     // Puntatori per il nostro Delay Buffer Circolare
-    int dBufSize = delayBuffer.getNumSamples();
+    const int dBufSize = delayBuffer.getNumSamples();
+    if (dBufSize <= 1 || delayBuffer.getNumChannels() != 2
+        || delayWritePosition < 0 || delayWritePosition >= dBufSize)
+    { failClosed(buffer); return; }
     auto* dDataL = delayBuffer.getWritePointer(0);
     auto* dDataR = delayBuffer.getNumChannels() > 1 ? delayBuffer.getWritePointer(1) : dDataL;
 
@@ -184,6 +287,9 @@ void GettoneSpacePannerProcessor::processBlock(juce::AudioBuffer<float>& buffer,
         float theta = juce::MathConstants<float>::pi / 4.0f * (curX + 1.0f);
         float pannedL = (lDry + lHigh * shelfGain) * juce::dsp::FastMathApproximations::cos(theta);
         float pannedR = (rDry + rHigh * shelfGain) * juce::dsp::FastMathApproximations::sin(theta);
+
+        if (!ssp_safety::safeSample(pannedL) || !ssp_safety::safeSample(pannedR))
+        { failClosed(buffer); return; }
 
         // --- B. EARLY REFLECTIONS (Circular Buffer Custom) ---
         // Scriviamo l'audio nella posizione corrente della nostra "testina"
@@ -209,17 +315,18 @@ void GettoneSpacePannerProcessor::processBlock(juce::AudioBuffer<float>& buffer,
             float erDamping = 1.0f / (1.0f + sizeMultiplier * 1.5f);
             float bounceGain = (1.0f - juce::jlimit(0.0f, 1.0f, distance * 0.7f)) * erDamping;
 
-            // Calcoliamo la posizione di lettura (andando a ritroso nel buffer)
-            float readPos = delayWritePosition - delaySamples;
-            if (readPos < 0.0f) readPos += dBufSize; // Wrap attorno al buffer
-
-            // Interpolazione lineare per evitare click e artefatti
-            int id1 = (int)readPos;
-            int id2 = (id1 + 1) % dBufSize;
-            float frac = readPos - id1;
+            ssp_safety::ReadPosition read {};
+            if (!ssp_safety::readPosition(delayWritePosition, dBufSize, delaySamples, read))
+            { failClosed(buffer); return; }
+            const int id1 = read.first, id2 = read.second;
+            const float frac = read.fraction;
 
             float tapL = dDataL[id1] + frac * (dDataL[id2] - dDataL[id1]);
             float tapR = dDataR[id1] + frac * (dDataR[id2] - dDataR[id1]);
+
+            // Reject invalid taps before they can contaminate recursive DSP.
+            if (!ssp_safety::safeSample(tapL) || !ssp_safety::safeSample(tapR))
+            { failClosed(buffer); return; }
 
             // Applicazione di erLevel al volume di uscita della riflessione
             earlyRefL += tapL * bounceGain * 0.25f * erLevel;
@@ -233,6 +340,8 @@ void GettoneSpacePannerProcessor::processBlock(juce::AudioBuffer<float>& buffer,
         // Avanziamo la testina e facciamo il loop se arriviamo alla fine
         delayWritePosition = (delayWritePosition + 1) % dBufSize;
     }
+
+    if (!safeBlock(buffer)) { failClosed(buffer); return; }
 
     // 5. REVERBERO LATE
     juce::dsp::Reverb::Parameters revParams;
@@ -262,12 +371,18 @@ void GettoneSpacePannerProcessor::processBlock(juce::AudioBuffer<float>& buffer,
 
     juce::dsp::AudioBlock<float> audioBlock(buffer);
     juce::dsp::ProcessContextReplacing<float> context(audioBlock);
-    fxChain.process(context);
-
-    float outGainDB = treeState.getRawParameterValue("outGain")->load();
+    // Preserve the original processing order; inspect between recursive stages.
+    fxChain.template get<0>().process(context);
+    if (!safeBlock(buffer)) { failClosed(buffer); return; }
+    fxChain.template get<1>().process(context);
+    if (!safeBlock(buffer)) { failClosed(buffer); return; }
     buffer.applyGain(juce::Decibels::decibelsToGain(outGainDB));
-
+    // Critical: check BEFORE the limiter. SSE clipping can turn NaN into +1.
+    if (!safeBlock(buffer)) { failClosed(buffer); return; }
     safetyLimiter.process(context);
+    if (!safeBlock(buffer, 1.0f)) { failClosed(buffer); return; }
+    applyRecoveryFade(buffer);
+    faultLatched = false;
 
     peakL.store(buffer.getMagnitude(0, 0, buffer.getNumSamples()));
     if (buffer.getNumChannels() > 1) peakR.store(buffer.getMagnitude(1, 0, buffer.getNumSamples()));

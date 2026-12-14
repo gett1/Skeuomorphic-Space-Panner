@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(SkeuomorphicSpacePanner VERSION 1.1.0 LANGUAGES C CXX)
+project(SkeuomorphicSpacePanner VERSION 1.1.1 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -11,6 +11,12 @@ endif()
 
 add_subdirectory("${GETT1_JUCE_PATH}" juce)
 
+# The automatic JUCE helper runs a host executable. Cross builds stage moduleinfo.json separately.
+set(GETT1_AUTO_VST3_MANIFEST TRUE)
+if(CMAKE_CROSSCOMPILING)
+    set(GETT1_AUTO_VST3_MANIFEST FALSE)
+endif()
+
 juce_add_plugin(GettoneSpacePanner
     COMPANY_NAME "gett1"
     BUNDLE_ID "com.gett1.GettoneSpacePanner_Hardware"
@@ -20,6 +26,7 @@ juce_add_plugin(GettoneSpacePanner
     PLUGIN_NAME "Skeuomorphic Panner"
     DESCRIPTION "GettoneSpacePanner_Hardware"
     FORMATS VST3
+    VST3_AUTO_MANIFEST ${GETT1_AUTO_VST3_MANIFEST}
     VST3_CATEGORIES Fx Spatial Tools
     IS_SYNTH FALSE
     IS_MIDI_EFFECT FALSE
@@ -30,6 +37,7 @@ juce_add_plugin(GettoneSpacePanner
 
 target_sources(GettoneSpacePanner PRIVATE
     Source/PluginEditor.cpp
+    ../shared/editor/PadEdit.cpp
     Source/PluginProcessor.cpp
 )
 if(MSVC)
@@ -64,3 +72,6 @@ target_link_libraries(GettoneSpacePanner PRIVATE
     juce::juce_dsp
     juce::juce_recommended_config_flags
 )
+
+include(../shared/update/UpdateChecker.cmake)
+gett1_add_update_checker(GettoneSpacePanner)

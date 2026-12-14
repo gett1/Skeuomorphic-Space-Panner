@@ -10,7 +10,7 @@ case "$cpu" in
 esac
 
 name="Skeuomorphic Space Panner"
-version=1.1.0
+version=1.1.1
 out="$(pwd)/dist"
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT

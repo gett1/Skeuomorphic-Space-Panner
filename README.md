@@ -1,6 +1,8 @@
 # Skeuomorphic Space Panner
 
-Skeuomorphic Space Panner 1.1.0 è un plug-in audio di Giuseppe “Gettone” Ambrosino (gett1), scritto in C++ con JUCE. Il pad controlla panorama stereo, altezza percepita e profondità. Il pannello ADV permette di regolare le prime riflessioni della stanza virtuale.
+Questi sono i sorgenti della Free 1.1.1 con Update Checker. Consulta il [changelog](CHANGELOG_1.1.1_UPDATE_CHECKER.md) e le [istruzioni di pubblicazione](PUBBLICAZIONE_AGGIORNAMENTI.md).
+
+Skeuomorphic Space Panner è un plug-in audio di Giuseppe “Gettone” Ambrosino (gett1), scritto in C++ con JUCE. Il pad controlla panorama stereo, altezza percepita e profondità. Il pannello ADV permette di regolare le prime riflessioni della stanza virtuale.
 
 | Piattaforma | Formati | Progetto |
 | --- | --- | --- |
@@ -19,7 +21,7 @@ Usa Visual Studio 2026 con Desktop development with C++, Windows SDK, CMake con 
 .\Windows\Build-Windows.ps1 -JucePath "D:\JUCE" -PluginOnly
 ```
 
-Per preparare anche l'installer, aggiungi il PDF finale `Manuali/Manuale_Utente.pdf`, installa Inno Setup e WinRAR, quindi esegui lo stesso comando senza `-PluginOnly`.
+Per preparare l’installer di questa candidata, usa [la procedura NSIS](windows/Windows/NSIS/BUILD.md).
 
 ## macOS
 

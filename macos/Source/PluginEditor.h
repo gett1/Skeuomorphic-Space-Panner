@@ -1,5 +1,6 @@
 #pragma once
 #include <JuceHeader.h>
+#include "../../shared/update/UpdateNotificationComponent.h"
 #include "PluginProcessor.h"
 
 class GettoneSpacePannerEditor : public juce::AudioProcessorEditor, public juce::Timer
@@ -20,10 +21,12 @@ public:
 
 private:
     GettoneSpacePannerProcessor& audioProcessor;
+    ssp::PadEdit padEdit { audioProcessor.padEditHost };
 
     std::unique_ptr<juce::LookAndFeel_V4> hardwareLook;
 
     juce::ComboBox themeSelector;
+    std::unique_ptr<gett1::updates::UpdateNotificationComponent> updateControls;
     juce::ToggleButton bypassButton{ "BYPASS" };
     juce::ComboBox presetSelector;
     juce::TextButton savePresetButton{ "SAVE" };
