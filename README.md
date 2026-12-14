@@ -1,6 +1,6 @@
 # Skeuomorphic Space Panner
 
-Questi sono i sorgenti della Free 1.1.1 con Update Checker. Consulta il [changelog](CHANGELOG_1.1.1_UPDATE_CHECKER.md) e le [istruzioni di pubblicazione](PUBBLICAZIONE_AGGIORNAMENTI.md).
+Versione stabile **FREE 1.1.1 — 14 dicembre 2026**. Questo repository contiene i sorgenti del plugin con Update Checker. Consulta il [changelog](CHANGELOG_1.1.1_UPDATE_CHECKER.md) e le [istruzioni di pubblicazione](PUBBLICAZIONE_AGGIORNAMENTI.md).
 
 Skeuomorphic Space Panner è un plug-in audio di Giuseppe “Gettone” Ambrosino (gett1), scritto in C++ con JUCE. Il pad controlla panorama stereo, altezza percepita e profondità. Il pannello ADV permette di regolare le prime riflessioni della stanza virtuale.
 
@@ -8,6 +8,25 @@ Skeuomorphic Space Panner è un plug-in audio di Giuseppe “Gettone” Ambrosin
 | --- | --- | --- |
 | Windows x64 | VST3 | [windows](windows/) |
 | macOS Apple Silicon e Intel | AU, VST3, Standalone | [macos](macos/) |
+
+## Download e installazione
+
+Scarica la versione FREE dalla [pagina ufficiale Gumroad](https://gett1.gumroad.com/l/SkeuomorphicPannerunpluginVST3), scegliendo il pacchetto adatto al tuo sistema:
+
+- **Windows x64:** VST3, installer EXE.
+- **macOS Apple Silicon (arm64):** VST3, AU e Standalone, installer PKG.
+- **macOS Intel (x86_64):** VST3, AU e Standalone, installer PKG.
+
+Chiudi la DAW prima di installare o aggiornare. Su Windows il setup conserva il percorso delle installazioni precedenti riconosciute; su macOS segui la [guida dedicata](macos/INSTALLAZIONE_MACOS.txt) per evitare copie duplicate. Il pacchetto macOS non è notarizzato e usa firme ad-hoc per i bundle.
+
+## Novità della 1.1.1
+
+- Miglioramenti alla stabilità numerica e alla gestione del buffer circolare.
+- Indicatore della versione e controllo aggiornamenti manuale o automatico.
+- Gestione raggruppata delle modifiche XY per l'Undo negli host VST3 compatibili.
+- Aggiornamento Windows nel percorso esistente riconosciuto, con backup del bundle precedente.
+
+Il controllo aggiornamenti consulta il [manifest pubblico](update.json) e rimanda a Gumroad; non installa automaticamente nuovi binari.
 
 ## Risorse per compilare
 
@@ -21,7 +40,7 @@ Usa Visual Studio 2026 con Desktop development with C++, Windows SDK, CMake con 
 .\Windows\Build-Windows.ps1 -JucePath "D:\JUCE" -PluginOnly
 ```
 
-Per preparare l’installer di questa candidata, usa [la procedura NSIS](windows/Windows/NSIS/BUILD.md).
+Per preparare l’installer della release, usa [la procedura NSIS](windows/Windows/NSIS/BUILD.md).
 
 ## macOS
 
@@ -32,7 +51,7 @@ cmake -S . -B build -G Xcode -DCMAKE_OSX_ARCHITECTURES=arm64 -DCMAKE_OSX_DEPLOYM
 cmake --build build --config Release --parallel 2
 ```
 
-Usa `x86_64` al posto di `arm64` per la build Intel. Per ricostruire il pacchetto macOS, segui i passaggi di staging e packaging nel [workflow originale](macos/.github/workflows/macos.yml). Il workflow è conservato nella sottocartella macOS come riferimento.
+Usa `x86_64` al posto di `arm64` per la build Intel. Per ricostruire il pacchetto macOS, segui i passaggi di staging e packaging nel [workflow originale](macos/.github/workflows/macos.yml). Il workflow è conservato nella sottocartella macOS come riferimento storico (1.1.0), non come pipeline attiva della 1.1.1: adattare i percorsi e i nomi degli archivi alla struttura e alla versione correnti. Per il packaging usare [package_macos.sh](macos/scripts/package_macos.sh).
 
 ## Licenze
 
