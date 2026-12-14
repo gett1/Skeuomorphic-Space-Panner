@@ -1,5 +1,5 @@
-SKEUOMORPHIC SPACE PANNER 1.1.0 | gett1
-Installer di test macOS 12 o successivo
+SKEUOMORPHIC SPACE PANNER 1.1.1 | gett1
+Installer macOS 12 o successivo
 
 SCEGLI IL FILE CORRETTO
 AppleSilicon-arm64: Mac M1, M2, M3 e successivi con chip Apple.
@@ -10,7 +10,7 @@ INSTALLAZIONE
 2. Se hai copiato manualmente la precedente versione in ~/Library/Audio/Plug-Ins,
    sposta temporaneamente sul Desktop SOLO i vecchi bundle Skeuomorphic Space Panner
    presenti nelle sottocartelle Components e VST3. Evita copie doppie nella Libreria
-   utente e nella Libreria di sistema. Conserva il backup fino al completamento del test.
+   utente e nella Libreria di sistema. Conserva il backup fino al verifica nella DAW.
 3. Apri il file che termina con -Installer.pkg e segui l'installazione.
    Per la Libreria di sistema viene richiesta la password amministratore del Mac.
 4. Riapri la DAW; se non vede il plugin, riavvia il Mac e riprova.
@@ -38,7 +38,7 @@ Verifica prima una copia dei tuoi vecchi progetti e mantieni un backup della vec
 
 STATO DELLA FIRMA
 I bundle hanno una firma locale ad-hoc per verificarne l'integrita'.
-Questo installer di test NON ha firma Developer ID Installer e NON e' notarizzato
+Questo installer NON ha firma Developer ID Installer e NON e' notarizzato
 da Apple. macOS puo' quindi bloccare o richiedere un'autorizzazione all'apertura.
 Se il sistema offre Apri comunque in Impostazioni di Sistema > Privacy e sicurezza,
 usalo soltanto per questa build ottenuta dal progetto gett1 di cui conosci l'origine.
