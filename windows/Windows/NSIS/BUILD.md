@@ -16,4 +16,4 @@ Il setup cerca una singola copia del bundle in tre posizioni sotto `Common Files
 
 Se trova una copia, installa la 1.1.1 nello stesso percorso e sposta il bundle precedente in `Common Files\gett1\Backup VST3`. In assenza del bundle installa in `VST3\gett1\Skeuomorphic Space Panner`. La cartella `gett1` usa il file locale `PlugIn.ico`. In presenza di più copie il setup si ferma prima di scrivere.
 
-Il progetto Inno Setup nei sorgenti è conservato come riferimento storico. Il pacchetto di questa candidata usa lo script NSIS qui presente.
+Il progetto Inno Setup nei sorgenti è conservato come riferimento storico. Il pacchetto della FREE 1.1.1 usa lo script NSIS qui presente.
