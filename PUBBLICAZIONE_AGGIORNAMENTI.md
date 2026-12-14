@@ -1,6 +1,6 @@
 # Pubblicazione futura degli aggiornamenti
 
-L’endpoint incorporato nella candidata è `https://raw.githubusercontent.com/gett1/Skeuomorphic-Space-Panner/main/update.json`. Il download è vincolato alla [scheda Gumroad della Free](https://gett1.gumroad.com/l/SkeuomorphicPannerunpluginVST3).
+L’endpoint incorporato nella FREE 1.1.1 è `https://raw.githubusercontent.com/gett1/Skeuomorphic-Space-Panner/main/update.json`. Il download è vincolato alla [scheda Gumroad della Free](https://gett1.gumroad.com/l/SkeuomorphicPannerunpluginVST3).
 
 1. Dopo l’approvazione dell’autore, carica su Gumroad gli installer effettivi della nuova versione Free e verifica che la scheda distribuisca i file corretti.
 2. Compila `update.json` con `schemaVersion` pari a 1, `product` pari a `skeuomorphic-space-panner`, `edition` pari a `free` e `channel` pari a `stable`. Usa il numero stabile effettivo in formato `MAJOR.MINOR.PATCH`, la data reale `YYYY-MM-DD` e il collegamento Gumroad ufficiale indicato sopra. Il campo data vuoto del modello impedisce di usarlo accidentalmente come manifest attivo.
