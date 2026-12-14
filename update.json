@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 1,
+  "product": "skeuomorphic-space-panner",
+  "edition": "free",
+  "latestVersion": "1.1.1",
+  "releaseDate": "2026-12-14",
+  "channel": "stable",
+  "downloadUrl": "https://gett1.gumroad.com/l/SkeuomorphicPannerunpluginVST3",
+  "releaseNotes": [
+    "Improved numerical stability",
+    "Improved circular buffer safety",
+    "Integrated update checker"
+  ]
+}
