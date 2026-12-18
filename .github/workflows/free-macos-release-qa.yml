@@ -86,7 +86,7 @@ jobs:
           ditto -x -k pluginval.zip pluginval-unpacked
           executable=$(find pluginval-unpacked -type f -path '*/Contents/MacOS/pluginval' -print -quit)
           test -x "$executable"
-          lipo -verify_arch "$ARCH" "$executable"
+          lipo -archs "$executable" | tr ' ' '\n' | grep -Fx "$ARCH"
           "$executable" --validate-in-process --skip-gui-tests --strictness-level 5 --validate \
             '/Library/Audio/Plug-Ins/VST3/Skeuomorphic Space Panner.vst3' 2>&1 | tee pluginval-report.txt
           grep -Eiq 'SUCCESS|ALL TESTS PASSED' pluginval-report.txt
