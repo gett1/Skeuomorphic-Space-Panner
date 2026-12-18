@@ -1,0 +1,112 @@
+name: FREE macOS installer QA
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - qa/free-1.2.0-rc2-macos
+
+permissions:
+  contents: read
+
+jobs:
+  macos:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - architecture: arm64
+            runner: macos-15
+          - architecture: x86_64
+            runner: macos-15-intel
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 40
+    env:
+      ARCH: ${{ matrix.architecture }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Check host architecture and source resources
+        run: |
+          test "$(uname -m)" = "$ARCH"
+          xcodebuild -version
+          python3 macos/scripts/verifica_risorse.py
+          if test -f macos/scripts/rc2-artwork.sha256; then
+            (cd macos/Resources && shasum -a 256 -c ../scripts/rc2-artwork.sha256)
+          fi
+      - name: Compile the VST3, AU and standalone
+        run: |
+          cmake -S macos -B build-macos -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_OSX_DEPLOYMENT_TARGET=12.0 "-DCMAKE_OSX_ARCHITECTURES=$ARCH"
+          cmake --build build-macos --config Release --parallel 2 --target SpacePanner_VST3 SpacePanner_AU SpacePanner_Standalone
+      - name: Stage and build the installer
+        working-directory: macos
+        run: |
+          set -euo pipefail
+          for format in VST3 AU Standalone; do
+            ditto "../build-macos/SpacePanner_artefacts/Release/$format" "dist/$format"
+          done
+          python3 scripts/verifica_bundle_macos.py dist "$ARCH"
+          bash scripts/package_macos.sh "$ARCH"
+          cp INSTALLAZIONE_MACOS.txt dist/
+          cp Resources/OFL.txt dist/PixelifySans-OFL.txt
+          cp ../LICENSE dist/LICENSE.txt
+      - name: Install PKG and verify executable payloads
+        working-directory: macos
+        run: |
+          set -euo pipefail
+          pkg=(dist/*-Installer.pkg)
+          test "${#pkg[@]}" = 1 && test -f "${pkg[0]}"
+          spctl --assess --type install --verbose=4 "${pkg[0]}" > gatekeeper-report.txt 2>&1 || true
+          sudo installer -pkg "${pkg[0]}" -target / 2>&1 | tee installer-report.txt
+          pkgutil --pkg-info com.gett1.skeuomorphicspacepanner.installer
+          n="Skeuomorphic Space Panner"
+          for entry in "VST3|/Library/Audio/Plug-Ins/VST3|vst3" "AU|/Library/Audio/Plug-Ins/Components|component" "Standalone|/Applications|app"; do
+            IFS='|' read -r kind parent extension <<< "$entry"
+            bundle="$parent/$n.$extension"
+            exe=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$bundle/Contents/Info.plist")
+            codesign --verify --deep --strict --verbose=2 "$bundle"
+            test "$(lipo -archs "$bundle/Contents/MacOS/$exe")" = "$ARCH"
+            cmp "$bundle/Contents/MacOS/$exe" "dist/$kind/$n.$extension/Contents/MacOS/$exe"
+          done
+      - name: Validate installed Audio Unit
+        working-directory: macos
+        run: |
+          set -euo pipefail
+          killall AudioComponentRegistrar 2>/dev/null || true
+          auval -v aufx Spnr Gett 2>&1 | tee auval-report.txt
+          grep -q 'AU VALIDATION SUCCEEDED' auval-report.txt
+      - name: Validate installed VST3 with pinned Tracktion validator
+        working-directory: macos
+        run: |
+          set -euo pipefail
+          curl -fL --retry 3 https://github.com/Tracktion/pluginval/releases/download/v1.0.4/pluginval_macOS.zip -o pluginval.zip
+          echo '3c4c533bda0c5059eea3ddaea752d757ee2025041f0f47e6bcb0e87f6082b29f  pluginval.zip' | shasum -a 256 -c
+          ditto -x -k pluginval.zip pluginval-unpacked
+          executable=$(find pluginval-unpacked -type f -path '*/Contents/MacOS/pluginval' -print -quit)
+          test -x "$executable"
+          lipo -verify_arch "$ARCH" "$executable"
+          "$executable" --validate-in-process --skip-gui-tests --strictness-level 5 --validate \
+            '/Library/Audio/Plug-Ins/VST3/Skeuomorphic Space Panner.vst3' 2>&1 | tee pluginval-report.txt
+          grep -Eiq 'SUCCESS|ALL TESTS PASSED' pluginval-report.txt
+      - name: Archive successful installer
+        working-directory: macos
+        run: |
+          set -euo pipefail
+          flavor=neutral-graphics-QA-not-for-release
+          if test -f scripts/rc2-artwork.sha256; then flavor=original-artwork; fi
+          echo "$flavor" > dist/Build-Flavor.txt
+          ditto -c -k --sequesterRsrc --keepParent dist "SkeuomorphicSpacePanner-FREE-1.2.0-RC2-macOS-$ARCH-$flavor.zip"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Free-1.2.0-RC2-macOS-${{ matrix.architecture }}-QA
+          path: |
+            macos/SkeuomorphicSpacePanner-FREE-1.2.0-RC2-macOS-*.zip
+            macos/installer-report.txt
+            macos/gatekeeper-report.txt
+            macos/auval-report.txt
+            macos/pluginval-report.txt
+          if-no-files-found: warn
+          retention-days: 7

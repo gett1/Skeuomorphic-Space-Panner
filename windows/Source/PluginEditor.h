@@ -46,6 +46,7 @@ private:
     std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> sendModeAttachment;
 
     juce::File presetDir;
+    juce::Array<juce::File> presetFiles;
     std::unique_ptr<juce::FileChooser> fileChooser;
 
     // --- NUOVI COMPONENTI PER IL PANNELLO ADVANCED ---

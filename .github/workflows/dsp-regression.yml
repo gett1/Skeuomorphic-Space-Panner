@@ -1,0 +1,50 @@
+name: DSP regression
+
+on:
+  pull_request:
+    paths:
+      - 'macos/**'
+      - 'windows/**'
+      - 'shared/**'
+      - 'qa/dsp/**'
+      - '.github/workflows/dsp-regression.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  dsp:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install build and analysis dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libasound2-dev libfreetype-dev libfontconfig1-dev libcurl4-openssl-dev libx11-dev libxext-dev libxrandr-dev libxinerama-dev libxcursor-dev libgl1-mesa-dev
+          python -m pip install numpy scipy pedalboard
+      - name: Compile the candidate and the frozen baseline
+        run: |
+          git worktree add --detach "$RUNNER_TEMP/ssp-baseline" 654c1134d90b84b3b1a68771943fc34020f7f8e3
+          cmake -S macos -B build -DCMAKE_BUILD_TYPE=Release -DGETT1_BUILD_DSP_TESTS=ON
+          cmake --build build --parallel 2 --target SpacePanner_VST3 SpacePannerDspTests
+          cmake -S "$RUNNER_TEMP/ssp-baseline/macos" -B build-baseline -DCMAKE_BUILD_TYPE=Release -DFETCHCONTENT_SOURCE_DIR_JUCE="$PWD/build/_deps/juce-src"
+          cmake --build build-baseline --parallel 2 --target SpacePanner_VST3
+      - name: Run the native callback and hosted VST3 regressions
+        run: |
+          ctest --test-dir build --output-on-failure
+          baseline="$(find build-baseline -type d -name '*.vst3' -print -quit)"
+          alpha="$(find build -type d -name '*.vst3' -print -quit)"
+          python qa/dsp/measure.py "$baseline" measurements/free-1.1.1
+          python qa/dsp/measure.py "$alpha" measurements/free-1.2.0-alpha --require-alpha --legacy-state measurements/free-1.1.1/state.bin --baseline-bundle "$baseline"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: dsp-measurements
+          path: measurements/
+          if-no-files-found: ignore

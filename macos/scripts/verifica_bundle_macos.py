@@ -10,7 +10,7 @@ for folder, extension in (('VST3', 'vst3'), ('AU', 'component'), ('Standalone', 
     contents = bundle / 'Contents'
     with (contents / 'Info.plist').open('rb') as f:
         metadata = plistlib.load(f)
-    if metadata.get('CFBundleShortVersionString') != '1.1.1':
+    if metadata.get('CFBundleShortVersionString') != '1.2.0':
         raise SystemExit(f'Versione inattesa: {bundle}')
     if metadata.get('CFBundleIdentifier') != 'com.gett1.skeuomorphicspacepanner':
         raise SystemExit(f'Bundle identifier inatteso: {bundle}')
@@ -29,4 +29,4 @@ for folder, extension in (('VST3', 'vst3'), ('AU', 'component'), ('Standalone', 
         ids = set(re.findall(r'"CID"\s*:\s*"([^"]+)"', manifest))
         if ids != {'ABCDEF019182FAEB4765747453706E72', 'ABCDEF011234ABCD4765747453706E72'}:
             raise SystemExit(f'Class ID VST3 inattesi: {ids}')
-    print(f'OK {folder} 1.1.1 {cpu}')
+    print(f'OK {folder} 1.2.0 {cpu}')

@@ -32,7 +32,7 @@ int main(int argc, char** argv)
     if (juce::String(argv[1]) == "--shutdown")
     {
         std::unique_ptr<juce::AudioProcessorEditor> editor(processor.createEditor());
-        auto* badge = findButton(*editor, "v1.1.1");
+        auto* badge = findButton(*editor, "v" JucePlugin_VersionString "-rc1");
         if (!badge)
             return 10;
         badge->onClick();
@@ -51,12 +51,12 @@ int main(int argc, char** argv)
     for (int i = 0; i < 50; ++i)
     {
         std::unique_ptr<juce::AudioProcessorEditor> editor(processor.createEditor());
-        auto* badge = findButton(*editor, "v1.1.1");
+        auto* badge = findButton(*editor, "v" JucePlugin_VersionString "-rc1");
         if (!badge)
             return 4;
         if (i == 49)
         {
-            if (!capture(*editor, output.getChildFile("SSP_1.1.1_Version.png")))
+            if (!capture(*editor, output.getChildFile("SSP_1.2.0_Alpha_Version.png")))
                 return 5;
             badge->onClick();
             auto* close = findButton(*editor, "Close");
@@ -65,14 +65,14 @@ int main(int argc, char** argv)
             if (!close || !close->isVisible() || !manual || !manual->isVisible()
                 || !download || !download->isVisible())
                 return 6;
-            if (!capture(*editor, output.getChildFile("SSP_1.1.1_UpdatePanel.png")))
+            if (!capture(*editor, output.getChildFile("SSP_1.2.0_Alpha_UpdatePanel.png")))
                 return 7;
             close->onClick();
             if (close->isVisible())
                 return 8;
             editor->setSize(500, 400);
             badge->onClick();
-            if (!capture(*editor, output.getChildFile("SSP_1.1.1_UpdatePanel_Small.png")))
+            if (!capture(*editor, output.getChildFile("SSP_1.2.0_Alpha_UpdatePanel_Small.png")))
                 return 9;
         }
     }

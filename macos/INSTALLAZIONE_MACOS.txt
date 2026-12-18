@@ -1,4 +1,4 @@
-SKEUOMORPHIC SPACE PANNER 1.1.1 | gett1
+SKEUOMORPHIC SPACE PANNER FREE 1.2.0 RC2 | gett1
 Installer macOS 12 o successivo
 
 SCEGLI IL FILE CORRETTO
@@ -44,3 +44,8 @@ Se il sistema offre Apri comunque in Impostazioni di Sistema > Privacy e sicurez
 usalo soltanto per questa build ottenuta dal progetto gett1 di cui conosci l'origine.
 Non disabilitare globalmente le protezioni del Mac.
 Per la distribuzione con Developer ID occorrono certificati e notarizzazione Apple.
+
+NOTA SUI PACCHETTI QA
+Se Build-Flavor.txt contiene neutral-graphics-QA-not-for-release, il pacchetto
+contiene immagini neutre ed è solo per i controlli di compilazione/installazione.
+Non sostituisce la release con la grafica originale.

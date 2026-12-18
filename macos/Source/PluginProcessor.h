@@ -2,6 +2,7 @@
 #include <JuceHeader.h>
 #include <atomic>
 #include "../../shared/editor/PadEdit.h"
+#include "../../shared/dsp/SpatialEngine.h"
 
 class GettoneSpacePannerProcessor : public juce::AudioProcessor
 {
@@ -30,6 +31,12 @@ public:
     void getStateInformation(juce::MemoryBlock& destData) override;
     void setStateInformation(const void* data, int sizeInBytes) override;
 
+    juce::ValueTree copyPannerState();
+    bool replacePannerState(const juce::ValueTree&);
+    void recallFactoryPreset();
+    bool loadPresetFile(const juce::File&);
+    bool savePresetFile(const juce::File&);
+
     juce::AudioProcessorValueTreeState treeState;
     ssp::PadEditHost padEditHost;
     ssp::PadPreview padPreview;
@@ -39,8 +46,7 @@ public:
         if (auto preview = padPreview.get())
             return *preview;
 
-        return { treeState.getRawParameterValue("posX")->load(),
-                 treeState.getRawParameterValue("posY")->load() };
+        return { parameter(posX), parameter(posY) };
     }
 
     juce::VST3ClientExtensions* getVST3ClientExtensions() override { return &padEditHost; }
@@ -53,6 +59,19 @@ public:
 
 private:
     juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout();
+    enum Parameter { posX, posY, depth, room, width, input, output, bypass, send, early, theme, firstNode };
+    static constexpr std::array<const char*, 19> parameterIds {
+        "posX", "posY", "posZ", "revSize", "width", "inGain", "outGain", "bypass", "sendMode", "erLevel", "theme",
+        "node1X", "node1Y", "node2X", "node2Y", "node3X", "node3Y", "node4X", "node4Y"
+    };
+    float parameter(size_t index) const noexcept { return values[index]->load(std::memory_order_relaxed); }
+    std::array<const std::atomic<float>*, parameterIds.size()> values {};
+    void processAlpha(juce::AudioBuffer<float>&) noexcept;
+    void updateMeters(const juce::AudioBuffer<float>&) noexcept;
+    juce::ValueTree factoryPreset;
+    ssp::SpatialEngine spatialEngine;
+    std::atomic<bool> legacyState { false };
+    bool processingLegacy = false;
 
     std::array<juce::dsp::StateVariableTPTFilter<float>, 2> elevationFilters;
     juce::dsp::ProcessorChain<juce::dsp::StateVariableTPTFilter<float>, juce::dsp::Reverb> fxChain;

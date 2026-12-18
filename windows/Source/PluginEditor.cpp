@@ -131,34 +131,59 @@ GettoneSpacePannerEditor::GettoneSpacePannerEditor(GettoneSpacePannerProcessor& 
     if (!presetDir.exists()) presetDir.createDirectory();
 
     addAndMakeVisible(presetSelector);
+    presetSelector.setTextWhenNothingSelected("Presets");
     refreshPresetList();
 
     presetSelector.onChange = [this] {
-        if (presetSelector.getSelectedId() > 1) {
-            juce::File f = presetDir.getChildFile(presetSelector.getText() + ".xml");
-            if (f.existsAsFile()) {
-                std::unique_ptr<juce::XmlElement> xml = juce::XmlDocument::parse(f);
-                if (xml != nullptr) audioProcessor.treeState.replaceState(juce::ValueTree::fromXml(*xml));
-            }
+        const auto id = presetSelector.getSelectedId();
+        if (id == 0) return;
+
+        // Presets are actions. Clear the selection so that the same preset
+        // can be recalled after any edit, including another Default recall.
+        presetSelector.setSelectedId(0, juce::dontSendNotification);
+        if (id == 1)
+        {
+            audioProcessor.recallFactoryPreset();
+            presetSelector.setTextWhenNothingSelected("Default");
+            return;
         }
-        };
+
+        const auto file = presetFiles[id - 2];
+        if (audioProcessor.loadPresetFile(file))
+            presetSelector.setTextWhenNothingSelected(file.getFileNameWithoutExtension());
+        else
+            juce::AlertWindow::showMessageBoxAsync(juce::MessageBoxIconType::WarningIcon,
+                                                   "Preset could not be loaded", file.getFileName());
+    };
 
     savePresetButton.setButtonText("SAVE");
     addAndMakeVisible(savePresetButton);
     savePresetButton.onClick = [this] {
-        fileChooser = std::make_unique<juce::FileChooser>("Save Preset", presetDir, "*.xml");
-        fileChooser->launchAsync(juce::FileBrowserComponent::saveMode | juce::FileBrowserComponent::canSelectFiles,
-            [this](const juce::FileChooser& fc) {
-                auto file = fc.getResult();
-                if (file != juce::File{}) {
-                    auto state = audioProcessor.treeState.copyState();
-                    std::unique_ptr<juce::XmlElement> xml(state.createXml());
-                    xml->writeTo(file);
-                    refreshPresetList();
-                    presetSelector.setText(file.getFileNameWithoutExtension(), juce::dontSendNotification);
+        if (fileChooser != nullptr) return;
+        fileChooser = std::make_unique<juce::FileChooser>("Save Preset",
+                                                        presetDir.getChildFile("Preset.xml"), "*.xml");
+        const auto safeEditor = juce::Component::SafePointer<GettoneSpacePannerEditor>(this);
+        fileChooser->launchAsync(juce::FileBrowserComponent::saveMode
+                                 | juce::FileBrowserComponent::canSelectFiles
+                                 | juce::FileBrowserComponent::warnAboutOverwriting,
+            [safeEditor](const juce::FileChooser& chooser) {
+                const auto file = chooser.getResult();
+                auto* editor = safeEditor.getComponent();
+                if (editor == nullptr) return;
+                editor->fileChooser.reset();
+                if (file == juce::File{}) return;
+
+                if (!editor->audioProcessor.savePresetFile(file))
+                {
+                    juce::AlertWindow::showMessageBoxAsync(juce::MessageBoxIconType::WarningIcon,
+                                                          "Preset could not be saved",
+                                                          "Choose a writable .xml file.\n" + file.getFullPathName());
+                    return;
                 }
+                editor->refreshPresetList();
+                editor->presetSelector.setTextWhenNothingSelected(file.getFileNameWithoutExtension());
             });
-        };
+    };
 
     auto setupSlider = [this](juce::Slider& s, double def) {
         s.setSliderStyle(juce::Slider::RotaryHorizontalVerticalDrag);
@@ -203,7 +228,7 @@ GettoneSpacePannerEditor::GettoneSpacePannerEditor(GettoneSpacePannerProcessor& 
     setResizable(true, true);
     setResizeLimits(500, 400, 1200, 960);
     updateControls = std::make_unique<gett1::updates::UpdateNotificationComponent>(
-        JucePlugin_VersionString, pixelTypeface(), ivory, brass);
+        JucePlugin_VersionString "-rc2", pixelTypeface(), ivory, brass);
     addAndMakeVisible(*updateControls);
     setSize(680, 520);
 
@@ -221,14 +246,16 @@ GettoneSpacePannerEditor::~GettoneSpacePannerEditor() {
     setLookAndFeel(nullptr);
 }
 
-void GettoneSpacePannerEditor::refreshPresetList() {
-    presetSelector.clear();
+void GettoneSpacePannerEditor::refreshPresetList()
+{
+    presetSelector.clear(juce::dontSendNotification);
     presetSelector.addItem("Default", 1);
-    int id = 2;
-    for (auto f : presetDir.findChildFiles(juce::File::findFiles, false, "*.xml")) {
-        presetSelector.addItem(f.getFileNameWithoutExtension(), id++);
+    presetFiles = presetDir.findChildFiles(juce::File::findFiles, false, "*.xml");
+    for (int i = 0; i < presetFiles.size(); ++i)
+    {
+        const auto name = presetFiles[i].getFileNameWithoutExtension();
+        presetSelector.addItem(name.equalsIgnoreCase("Default") ? name + " (file)" : name, i + 2);
     }
-    if (presetSelector.getSelectedId() == 0) presetSelector.setSelectedId(1, juce::dontSendNotification);
 }
 
 void GettoneSpacePannerEditor::paint(juce::Graphics& g)

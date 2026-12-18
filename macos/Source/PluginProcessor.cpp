@@ -5,6 +5,8 @@
 
 namespace
 {
+    constexpr auto dspRevisionProperty = "dspRevision";
+    constexpr auto alphaDspRevision = 2;
     bool safeBlock(const juce::AudioBuffer<float>& buffer, float limit = ssp_safety::maxInternalMagnitude) noexcept
     {
         for (int ch = 0; ch < buffer.getNumChannels(); ++ch)
@@ -23,6 +25,9 @@ GettoneSpacePannerProcessor::GettoneSpacePannerProcessor()
     treeState(*this, nullptr, "PARAMETERS", createParameterLayout())
 #endif
 {
+    treeState.state.setProperty(dspRevisionProperty, alphaDspRevision, nullptr);
+    factoryPreset = treeState.copyState();
+    for (size_t i = 0; i < values.size(); ++i) values[i] = treeState.getRawParameterValue(parameterIds[i]);
 }
 
 GettoneSpacePannerProcessor::~GettoneSpacePannerProcessor() {}
@@ -31,7 +36,10 @@ const juce::String GettoneSpacePannerProcessor::getName() const { return "Getton
 bool GettoneSpacePannerProcessor::acceptsMidi() const { return false; }
 bool GettoneSpacePannerProcessor::producesMidi() const { return false; }
 bool GettoneSpacePannerProcessor::isMidiEffect() const { return false; }
-double GettoneSpacePannerProcessor::getTailLengthSeconds() const { return 0.0; }
+double GettoneSpacePannerProcessor::getTailLengthSeconds() const
+{
+    return legacyState.load(std::memory_order_acquire) ? 0.0 : ssp::SpatialEngine::tailSeconds;
+}
 int GettoneSpacePannerProcessor::getNumPrograms() { return 1; }
 int GettoneSpacePannerProcessor::getCurrentProgram() { return 0; }
 void GettoneSpacePannerProcessor::setCurrentProgram(int) {}
@@ -42,6 +50,7 @@ void GettoneSpacePannerProcessor::releaseResources() { prepared = false; }
 void GettoneSpacePannerProcessor::clearDspState() noexcept
 {
     if (!prepared) return;
+    spatialEngine.reset();
     delayBuffer.clear();
     delayWritePosition = 0;
     for (auto& filter : elevationFilters) filter.reset();
@@ -100,19 +109,65 @@ bool GettoneSpacePannerProcessor::isBusesLayoutSupported(const BusesLayout& layo
 bool GettoneSpacePannerProcessor::hasEditor() const { return true; }
 juce::AudioProcessorEditor* GettoneSpacePannerProcessor::createEditor() { return new GettoneSpacePannerEditor(*this); }
 
+juce::ValueTree GettoneSpacePannerProcessor::copyPannerState()
+{
+    return treeState.copyState();
+}
+
+bool GettoneSpacePannerProcessor::replacePannerState(const juce::ValueTree& state)
+{
+    if (!state.hasType(treeState.state.getType())) return false;
+    const bool legacy = static_cast<int>(state.getProperty(dspRevisionProperty, 0)) < alphaDspRevision;
+    auto restored = state;
+    // The alpha default for ER is zero. Partial legacy presets used 0.5.
+    if (legacy && !state.getChildWithProperty("id", "erLevel").isValid())
+    {
+        restored = state.createCopy();
+        juce::ValueTree earlyReflectionParameter("PARAM");
+        earlyReflectionParameter.setProperty("id", "erLevel", nullptr);
+        earlyReflectionParameter.setProperty("value", 0.5f, nullptr);
+        restored.appendChild(earlyReflectionParameter, nullptr);
+    }
+    treeState.replaceState(restored);
+    legacyState.store(legacy, std::memory_order_release);
+    return true;
+}
+
+void GettoneSpacePannerProcessor::recallFactoryPreset()
+{
+    replacePannerState(factoryPreset.createCopy());
+}
+
+bool GettoneSpacePannerProcessor::loadPresetFile(const juce::File& file)
+{
+    if (const auto xml = juce::XmlDocument::parse(file))
+    {
+        const auto state = juce::ValueTree::fromXml(*xml);
+        for (const auto* id : parameterIds)
+            if (state.getChildWithProperty("id", id).hasProperty("value"))
+                return replacePannerState(state);
+    }
+    return false;
+}
+
+bool GettoneSpacePannerProcessor::savePresetFile(const juce::File& file)
+{
+    if (!file.hasFileExtension("xml") || file.isDirectory())
+        return false;
+
+    const auto xml = copyPannerState().createXml();
+    return xml->writeTo(file);
+}
+
 void GettoneSpacePannerProcessor::getStateInformation(juce::MemoryBlock& destData)
 {
-    auto state = treeState.copyState();
-    std::unique_ptr<juce::XmlElement> xml(state.createXml());
-    copyXmlToBinary(*xml, destData);
+    copyXmlToBinary(*copyPannerState().createXml(), destData);
 }
 
 void GettoneSpacePannerProcessor::setStateInformation(const void* data, int sizeInBytes)
 {
-    std::unique_ptr<juce::XmlElement> xmlState(getXmlFromBinary(data, sizeInBytes));
-    if (xmlState.get() != nullptr)
-        if (xmlState->hasTagName(treeState.state.getType()))
-            treeState.replaceState(juce::ValueTree::fromXml(*xmlState));
+    if (const auto xml = getXmlFromBinary(data, sizeInBytes))
+        replacePannerState(juce::ValueTree::fromXml(*xml));
 }
 
 juce::AudioProcessorValueTreeState::ParameterLayout GettoneSpacePannerProcessor::createParameterLayout()
@@ -139,7 +194,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout GettoneSpacePannerProcessor:
     params.push_back(std::make_unique<juce::AudioParameterFloat>("node4Y", "Node 4 Y", 0.0f, 1.0f, 0.9f));
 
     // Livello mix delle Early Reflections
-    params.push_back(std::make_unique<juce::AudioParameterFloat>("erLevel", "ER Level", 0.0f, 1.0f, 0.5f));
+    params.push_back(std::make_unique<juce::AudioParameterFloat>("erLevel", "ER Level", 0.0f, 1.0f, 0.0f));
 
     juce::StringArray themes = { "Kawaii", "Dark Garage", "Tropical Beach", "Cosmic Void", "Vintage Wood Room" };
     params.push_back(std::make_unique<juce::AudioParameterChoice>("theme", "Vibe", themes, 0));
@@ -162,6 +217,8 @@ void GettoneSpacePannerProcessor::prepareToPlay(double sampleRate, int samplesPe
     spec.maximumBlockSize = samplesPerBlock;
     spec.numChannels = getTotalNumOutputChannels();
 
+    spatialEngine.prepare(sampleRate);
+    processingLegacy = legacyState.load(std::memory_order_acquire);
     fxChain.prepare(spec);
 
     // Inizializza il nostro buffer custom (1 secondo di ritardo massimo in stereo)
@@ -192,6 +249,48 @@ void GettoneSpacePannerProcessor::prepareToPlay(double sampleRate, int samplesPe
     prepared = true;
 }
 
+void GettoneSpacePannerProcessor::processAlpha(juce::AudioBuffer<float>& buffer) noexcept
+{
+    const auto [x, y] = getPadPosition();
+    const float themeValue = parameter(theme);
+    ssp::SpatialEngine::Controls controls {
+        x, y, parameter(depth), parameter(room), parameter(width), parameter(input), parameter(output),
+        parameter(bypass), parameter(send), parameter(early), {}, 0
+    };
+
+    using ssp_safety::inRange;
+    if (!inRange(x, -1.0f, 1.0f) || !inRange(y, -1.0f, 1.0f)
+        || !inRange(controls.depth, 0.0f, 1.0f) || !inRange(controls.room, 0.1f, 1.5f)
+        || !inRange(controls.width, 0.0f, 1.0f) || !inRange(controls.inputDb, -24.0f, 24.0f)
+        || !inRange(controls.outputDb, -24.0f, 24.0f) || !inRange(controls.bypass, 0.0f, 1.0f)
+        || !inRange(controls.send, 0.0f, 1.0f) || !inRange(controls.reflections, 0.0f, 1.0f)
+        || !inRange(themeValue, 0.0f, 4.0f))
+    {
+        failClosed(buffer, false);
+        return;
+    }
+
+    controls.theme = static_cast<int>(themeValue);
+    for (size_t i = 0; i < controls.nodes.size(); ++i)
+    {
+        controls.nodes[i] = parameter(firstNode + i);
+        if (!inRange(controls.nodes[i], 0.0f, 1.0f))
+        {
+            failClosed(buffer, false);
+            return;
+        }
+    }
+
+    if (!spatialEngine.process(buffer, controls))
+    {
+        failClosed(buffer);
+        return;
+    }
+    applyRecoveryFade(buffer);
+    faultLatched = false;
+    updateMeters(buffer);
+}
+
 void GettoneSpacePannerProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiBuffer&)
 {
     juce::ScopedNoDenormals noDenormals;
@@ -209,6 +308,19 @@ void GettoneSpacePannerProcessor::processBlock(juce::AudioBuffer<float>& buffer,
         padPreview.transportPlaying.store(true, std::memory_order_relaxed);
     if (!safeBlock(buffer)) { failClosed(buffer, false); return; }
 
+    const bool legacy = legacyState.load(std::memory_order_acquire);
+    if (legacy != processingLegacy)
+    {
+        clearDspState();
+        processingLegacy = legacy;
+    }
+    if (!legacy)
+    {
+        processAlpha(buffer);
+        return;
+    }
+
+    // Preserve the exact FREE 1.1.1 signal path for unversioned recalls.
     const auto value = [this](const char* id) noexcept
     { return treeState.getRawParameterValue(id)->load(); };
     const float bypass = value("bypass");
@@ -384,8 +496,13 @@ void GettoneSpacePannerProcessor::processBlock(juce::AudioBuffer<float>& buffer,
     applyRecoveryFade(buffer);
     faultLatched = false;
 
+    updateMeters(buffer);
+}
+
+void GettoneSpacePannerProcessor::updateMeters(const juce::AudioBuffer<float>& buffer) noexcept
+{
     peakL.store(buffer.getMagnitude(0, 0, buffer.getNumSamples()));
-    if (buffer.getNumChannels() > 1) peakR.store(buffer.getMagnitude(1, 0, buffer.getNumSamples()));
+    peakR.store(buffer.getMagnitude(1, 0, buffer.getNumSamples()));
 
     int idx = scopeIndex.load(std::memory_order_relaxed);
     for (int sample = 0; sample < buffer.getNumSamples(); ++sample) {

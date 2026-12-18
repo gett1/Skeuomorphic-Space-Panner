@@ -1,0 +1,71 @@
+name: Alpha platform builds
+
+on: workflow_dispatch
+
+permissions:
+  contents: read
+
+jobs:
+  windows-x64:
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fetch pinned JUCE
+        run: git clone --depth 1 --branch 8.0.16-security https://github.com/juce-framework/JUCE.git JUCE
+      - name: Compile the Windows VST3
+        run: |
+          cmake -S windows -B build-windows -A x64 "-DGETT1_JUCE_PATH=$pwd/JUCE"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          cmake --build build-windows --config Release --target GettoneSpacePanner_VST3 --parallel 2
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - name: Stage the experimental installer
+        run: |
+          choco install nsis --yes --no-progress
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $bundle = (Resolve-Path 'build-windows/GettoneSpacePanner_artefacts/Release/VST3/Skeuomorphic Space Panner.vst3').Path
+          $installer = Join-Path $pwd 'Skeuomorphic_Space_Panner_1.2.0_Alpha_Windows_x64_Setup.exe'
+          Push-Location windows/Windows/NSIS
+          try {
+            & "${env:ProgramFiles(x86)}\NSIS\makensis.exe" "/DBUNDLE=$bundle" "/DOUTPUT=$installer" Space_Panner_Free.nsi
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          } finally {
+            Pop-Location
+          }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Free-1.2.0-Alpha-Windows-x64
+          path: |
+            build-windows/GettoneSpacePanner_artefacts/Release/VST3/
+            Skeuomorphic_Space_Panner_1.2.0_Alpha_Windows_x64_Setup.exe
+
+  macos:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - architecture: arm64
+            runner: macos-15
+          - architecture: x86_64
+            runner: macos-15-intel
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compile the VST3, AU and standalone
+        env:
+          ARCH: ${{ matrix.architecture }}
+        run: |
+          cmake -S macos -B build-macos -DCMAKE_BUILD_TYPE=Release "-DCMAKE_OSX_ARCHITECTURES=$ARCH"
+          cmake --build build-macos --config Release --parallel 2 --target SpacePanner_VST3 SpacePanner_AU SpacePanner_Standalone
+      - name: Stage and archive the local test package
+        env:
+          ARCH: ${{ matrix.architecture }}
+        working-directory: macos
+        run: |
+          artefacts="../build-macos/SpacePanner_artefacts/Release"
+          for format in VST3 AU Standalone; do ditto "$artefacts/$format" "dist/$format"; done
+          bash scripts/package_macos.sh "$ARCH"
+          ditto -c -k --sequesterRsrc --keepParent dist "../Skeuomorphic_Space_Panner_1.2.0_Alpha_macOS_$ARCH.zip"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Free-1.2.0-Alpha-macOS-${{ matrix.architecture }}-adhoc
+          path: Skeuomorphic_Space_Panner_1.2.0_Alpha_macOS_*.zip
