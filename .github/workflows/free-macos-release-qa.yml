@@ -32,9 +32,6 @@ jobs:
           test "$(uname -m)" = "$ARCH"
           xcodebuild -version
           python3 macos/scripts/verifica_risorse.py
-          if test -f macos/scripts/rc2-artwork.sha256; then
-            (cd macos/Resources && shasum -a 256 -c ../scripts/rc2-artwork.sha256)
-          fi
       - name: Compile the VST3, AU and standalone
         run: |
           cmake -S macos -B build-macos -DCMAKE_BUILD_TYPE=Release \
@@ -53,6 +50,7 @@ jobs:
           cp Resources/OFL.txt dist/PixelifySans-OFL.txt
           cp ../LICENSE dist/LICENSE.txt
       - name: Install PKG and verify executable payloads
+        id: install
         working-directory: macos
         run: |
           set -euo pipefail
@@ -75,9 +73,26 @@ jobs:
         run: |
           set -euo pipefail
           killall AudioComponentRegistrar 2>/dev/null || true
+          registered=0
+          sleep 3
+          for attempt in 1 2 3 4 5; do
+            echo "AU discovery attempt $attempt" | tee -a au-list-report.txt
+            auval -a > au-list-current.txt 2>&1 || true
+            cat au-list-current.txt >> au-list-report.txt
+            if grep -Eq '^[[:space:]]*aufx[[:space:]]+Spnr[[:space:]]+Gett([[:space:]]|$)' au-list-current.txt; then
+              registered=1
+              break
+            fi
+            sleep 2
+          done
+          if [[ "$registered" != 1 ]]; then
+            echo 'Audio Unit not registered after bounded discovery.' >&2
+            exit 1
+          fi
           auval -v aufx Spnr Gett 2>&1 | tee auval-report.txt
           grep -q 'AU VALIDATION SUCCEEDED' auval-report.txt
       - name: Validate installed VST3 with pinned Tracktion validator
+        if: always() && steps.install.outcome == 'success'
         working-directory: macos
         run: |
           set -euo pipefail
@@ -95,7 +110,6 @@ jobs:
         run: |
           set -euo pipefail
           flavor=neutral-graphics-QA-not-for-release
-          if test -f scripts/rc2-artwork.sha256; then flavor=original-artwork; fi
           echo "$flavor" > dist/Build-Flavor.txt
           ditto -c -k --sequesterRsrc --keepParent dist "SkeuomorphicSpacePanner-FREE-1.2.0-RC2-macOS-$ARCH-$flavor.zip"
       - uses: actions/upload-artifact@v4
@@ -106,6 +120,7 @@ jobs:
             macos/SkeuomorphicSpacePanner-FREE-1.2.0-RC2-macOS-*.zip
             macos/installer-report.txt
             macos/gatekeeper-report.txt
+            macos/au-list-report.txt
             macos/auval-report.txt
             macos/pluginval-report.txt
           if-no-files-found: warn

@@ -30,6 +30,10 @@ Chiudi la DAW prima di installare o aggiornare. Su Windows il setup conserva il 
 
 Il controllo aggiornamenti consulta il [manifest pubblico](update.json) e rimanda a Gumroad; non installa automaticamente nuovi binari.
 
+## Sorgenti 1.2.0 RC2
+
+Questo ramo prepara i sorgenti della FREE 1.2.0 RC2. Il manifest aggiornamenti e i link di distribuzione non vengono cambiati dalle build QA. Le build macOS di controllo eseguono installazione su macOS Intel e Apple Silicon, Audio Unit e VST3; le immagini e le texture nella repository sono risorse neutre, non la grafica della distribuzione. Gli installer senza Developer ID non sono notarizzati; consultare la guida macOS prima di aprirli.
+
 ## Risorse per compilare
 
 I progetti includono immagini e texture neutre per consentire la compilazione dai sorgenti. Il font Pixelify Sans è incluso con la propria licenza SIL Open Font License. Per riprodurre la grafica della release puoi sostituire le risorse neutre con le corrispondenti immagini originali da una copia a cui hai accesso.
