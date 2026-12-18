@@ -1,8 +1,8 @@
 # Skeuomorphic Space Panner
 
-**FREE 1.2.0 Alpha, branch di sviluppo.** [Changelog](CHANGELOG_1.2.0_ALPHA.md) e [audit, misure e procedure QA](qa/dsp/README.md).
+**Sorgenti FREE 1.2.0 RC2.** [Changelog](CHANGELOG_1.2.0_ALPHA.md) e [audit, misure e procedure QA](qa/dsp/README.md).
 
-Versione stabile **FREE 1.1.1 — 14 dicembre 2026**. Questo repository contiene i sorgenti del plugin con Update Checker. Consulta il [changelog](CHANGELOG_1.1.1_UPDATE_CHECKER.md) e le [istruzioni di pubblicazione](PUBBLICAZIONE_AGGIORNAMENTI.md).
+L’Update Checker continua a indicare **FREE 1.1.1** come versione stabile. La 1.2.0 RC2 è una release candidate e non viene annunciata come aggiornamento stabile. Consulta il [changelog](CHANGELOG_1.1.1_UPDATE_CHECKER.md) e le [istruzioni di pubblicazione](PUBBLICAZIONE_AGGIORNAMENTI.md).
 
 Skeuomorphic Space Panner è un plug-in audio di Giuseppe “Gettone” Ambrosino (gett1), scritto in C++ con JUCE. Il pad controlla panorama stereo, altezza percepita e profondità. Il pannello ADV permette di regolare le prime riflessioni della stanza virtuale.
 
@@ -32,7 +32,7 @@ Il controllo aggiornamenti consulta il [manifest pubblico](update.json) e rimand
 
 ## Sorgenti 1.2.0 RC2
 
-Questo ramo prepara i sorgenti della FREE 1.2.0 RC2. Il manifest aggiornamenti e i link di distribuzione non vengono cambiati dalle build QA. Le build macOS di controllo eseguono installazione su macOS Intel e Apple Silicon, Audio Unit e VST3; le immagini e le texture nella repository sono risorse neutre, non la grafica della distribuzione. Gli installer senza Developer ID non sono notarizzati; consultare la guida macOS prima di aprirli.
+La RC2 introduce il nuovo motore per le nuove istanze e mantiene il DSP precedente quando si richiamano stati legacy. Corregge il ripristino del preset Default e l’indicazione del nome dopo il salvataggio. Il manifest aggiornamenti e i link di distribuzione non vengono cambiati dalle build QA. Le build macOS di controllo eseguono installazione su macOS Intel e Apple Silicon, Audio Unit e VST3; le immagini e le texture nella repository sono risorse neutre, non la grafica della distribuzione. Gli installer senza Developer ID non sono notarizzati; consultare la guida macOS prima di aprirli.
 
 ## Risorse per compilare
 
@@ -57,7 +57,7 @@ cmake -S . -B build -G Xcode -DCMAKE_OSX_ARCHITECTURES=arm64 -DCMAKE_OSX_DEPLOYM
 cmake --build build --config Release --parallel 2
 ```
 
-Usa `x86_64` al posto di `arm64` per la build Intel. Per ricostruire il pacchetto macOS, segui i passaggi di staging e packaging nel [workflow originale](macos/.github/workflows/macos.yml). Il workflow è conservato nella sottocartella macOS come riferimento storico (1.1.0), non come pipeline attiva della 1.1.1: adattare i percorsi e i nomi degli archivi alla struttura e alla versione correnti. Per il packaging usare [package_macos.sh](macos/scripts/package_macos.sh).
+Usa `x86_64` al posto di `arm64` per la build Intel. Per ricostruire il pacchetto macOS, segui i passaggi di staging e packaging nel [workflow QA](.github/workflows/free-macos-release-qa.yml) e usa [package_macos.sh](macos/scripts/package_macos.sh).
 
 ## Licenze
 
