@@ -1,9 +1,9 @@
-# Skeuomorphic Space Panner FREE 1.2.0 Alpha
+# Skeuomorphic Space Panner FREE 1.2.0 RC2
 
-## RC2 Windows
+## RC2
 
-- Ripristinate le cinque texture, le cinque illustrazioni e la vite grafica della FREE 1.1.1 a partire dal VST3 originale. Le immagini sono incorporate nel VST3 Windows tramite JUCE BinaryData.
-- Aggiornata la dicitura del setup e del pannello versione a RC2.
+- I pacchetti di distribuzione mantengono le cinque texture, le cinque illustrazioni e la vite grafica della FREE 1.1.1. Le risorse pubbliche per la compilazione restano neutre.
+- Il pannello aggiornamenti riporta 1.2.0-rc2 su Windows e macOS. Default ripristina i parametri e SAVE aggiorna il nome del preset solo dopo un salvataggio riuscito.
 
 ## Audio
 
@@ -19,7 +19,7 @@
 
 - Identificativi VST3/AU, ID e ordine dei parametri, vendor, formato XML dei preset e layout grafico conservati. Lo stato Alpha aggiunge l'attributo opzionale `dspRevision`.
 - Progetti e preset FREE salvati senza revisione selezionano la catena DSP legacy, incluso il suo limiter e la sua colorazione. Una nuova istanza permette di adottare il motore Alpha ricopiando le impostazioni.
-- La build riporta 1.2.0 nel manifest e 1.2.0-alpha nel pannello aggiornamenti, così il checker può ancora riconoscere una futura 1.2.0 stabile.
+- Il manifest pubblico annuncia solo le versioni stabili. Un futuro rilascio 1.2.0 stabile può essere distinto da 1.2.0-rc2.
 
 ## QA e distribuzione
 
