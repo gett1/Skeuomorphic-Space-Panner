@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
   push:
     branches:
-      - qa/free-1.2.0-rc2-macos
+      - qa/free-1.2.0-rc3-macos
 
 permissions:
   contents: read
@@ -111,13 +111,13 @@ jobs:
           set -euo pipefail
           flavor=neutral-graphics-QA-not-for-release
           echo "$flavor" > dist/Build-Flavor.txt
-          ditto -c -k --sequesterRsrc --keepParent dist "SkeuomorphicSpacePanner-FREE-1.2.0-RC2-macOS-$ARCH-$flavor.zip"
+          ditto -c -k --sequesterRsrc --keepParent dist "SkeuomorphicSpacePanner-FREE-1.2.0-RC3-macOS-$ARCH-$flavor.zip"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: Free-1.2.0-RC2-macOS-${{ matrix.architecture }}-QA
+          name: Free-1.2.0-RC3-macOS-${{ matrix.architecture }}-QA
           path: |
-            macos/SkeuomorphicSpacePanner-FREE-1.2.0-RC2-macOS-*.zip
+            macos/SkeuomorphicSpacePanner-FREE-1.2.0-RC3-macOS-*.zip
             macos/installer-report.txt
             macos/gatekeeper-report.txt
             macos/au-list-report.txt

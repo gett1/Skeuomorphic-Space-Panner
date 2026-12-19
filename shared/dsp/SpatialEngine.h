@@ -1,10 +1,35 @@
 #pragma once
 
+#include <algorithm>
 #include <JuceHeader.h>
 #include "DspSafety.h"
 
 namespace ssp
 {
+// Delay is in samples. Bounding the change to +/- 0.5 per output
+// sample keeps the interpolated read head moving forward (0.5x..1.5x).
+class ReflectionTapSlew
+{
+public:
+    void reset() noexcept { initialized = false; }
+
+    float next(float target) noexcept
+    {
+        if (!initialized)
+        {
+            current = target;
+            initialized = true;
+        }
+        else
+            current += std::clamp(target - current, -0.5f, 0.5f);
+        return current;
+    }
+
+private:
+    float current = 0.0f;
+    bool initialized = false;
+};
+
 class SpatialEngine
 {
 public:
@@ -13,6 +38,7 @@ public:
         float x, y, depth, room, width, inputDb, outputDb, bypass, send, reflections;
         std::array<float, 8> nodes;
         int theme;
+        bool correctedReflections = true; // State revision 3; false preserves revision 2.
     };
 
     static constexpr double tailSeconds = 15.0;
@@ -44,6 +70,7 @@ public:
         writePosition = 0;
         controlTick = 0;
         initialized = false;
+        for (auto& tap : reflectionTaps) tap.reset();
     }
 
     bool process(juce::AudioBuffer<float>& buffer, const Controls& p) noexcept
@@ -73,21 +100,31 @@ public:
             delayR[writePosition] = directR;
 
             float earlyL = 0.0f, earlyR = 0.0f;
+            float earlyGainBound = 0.0f;
+            // ADV node coordinates increase down the screen; the XY pad's Y
+            // increases upwards. Only newly created states correct the mapping.
+            const float reflectionY = (1.0f + (p.correctedReflections ? -y : y)) * 0.5f;
             const float reflectionGain = ramps[reflections].getNextValue() / (4.0f * (1.0f + 1.5f * room));
             for (size_t node = 0; node < p.nodes.size(); node += 2)
             {
                 const float dx = (x + 1.0f) * 0.5f - motion[node + 2].getNextValue();
-                const float dy = (y + 1.0f) * 0.5f - motion[node + 3].getNextValue();
+                const float dy = reflectionY - motion[node + 3].getNextValue();
+                auto& tap = reflectionTaps[node / 2];
                 if (reflectionGain == 0.0f)
+                {
+                    if (p.correctedReflections) tap.reset();
                     continue;
+                }
 
                 const float distance = std::sqrt(dx * dx + dy * dy);
-                const float samples = (5.0f + 40.0f * distance * room) * (sampleRate * 0.001f);
+                const float targetSamples = (5.0f + 40.0f * distance * room) * (sampleRate * 0.001f);
+                const float samples = p.correctedReflections ? tap.next(targetSamples) : targetSamples;
                 ssp_safety::ReadPosition read {};
                 if (!ssp_safety::readPosition(writePosition, delaySize, samples, read))
                     return false;
 
                 const float gain = (1.0f - std::min(1.0f, 0.7f * distance)) * reflectionGain;
+                earlyGainBound += gain;
                 earlyL += interpolate(delayL, read) * gain;
                 earlyR += interpolate(delayR, read) * gain;
             }
@@ -113,8 +150,26 @@ public:
             const float direct = ramps[directMix].getNextValue() * (1.0f - ramps[send].getNextValue());
             const float outputGain = ramps[output].getNextValue();
             const float bypass = ramps[bypassMix].getNextValue();
-            const float processedL = (directL * direct + earlyL + (mid + side) * tail) * outputGain;
-            const float processedR = (directR * direct + earlyR + (mid - side) * tail) * outputGain;
+            // Interpolation is a convex blend and taps have nonnegative gains.
+            // Prevent the direct and early coefficients alone from summing to
+            // > unity. This is linear gain allocation, not peak detection or
+            // limiting, and is bypassed with ER off or on revision 2 recalls.
+            // SEND has no direct contribution and therefore stays unscaled.
+            const float coherentSum = direct + earlyGainBound;
+            float processedL, processedR;
+            if (p.correctedReflections && coherentSum > 1.0f)
+            {
+                const float earlyHeadroom = 1.0f / coherentSum;
+                processedL = ((directL * direct + earlyL) * earlyHeadroom + (mid + side) * tail) * outputGain;
+                processedR = ((directR * direct + earlyR) * earlyHeadroom + (mid - side) * tail) * outputGain;
+            }
+            else
+            {
+                // Keep the literal original operations here for RC2, including
+                // the compiler's floating-point contraction opportunities.
+                processedL = (directL * direct + earlyL + (mid + side) * tail) * outputGain;
+                processedR = (directR * direct + earlyR + (mid - side) * tail) * outputGain;
+            }
 
             if (!ssp_safety::safeSample(processedL) || !ssp_safety::safeSample(processedR))
                 return false;
@@ -210,6 +265,7 @@ private:
     std::array<Ramp, 10> motion;
     std::array<Ramp, 4> damping;
     std::array<float, 2> elevationLow {}, airLow {};
+    std::array<ReflectionTapSlew, 4> reflectionTaps;
     juce::AudioBuffer<float> delay;
     juce::Reverb reverb;
 };

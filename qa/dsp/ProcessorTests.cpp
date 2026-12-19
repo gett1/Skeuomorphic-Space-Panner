@@ -115,6 +115,157 @@ void checkState()
     std::cout << "PASS tagged and legacy state, partial legacy preset and invalid state\n";
 }
 
+void checkSpatialCorrection()
+{
+    const auto reflect = [](int rate, float sourceY, float nodeY, int revision)
+    {
+        GettoneSpacePannerProcessor p;
+        set(p, "posY", sourceY);
+        set(p, "sendMode", 1.0f);
+        set(p, "erLevel", 1.0f);
+        for (int i = 1; i <= 4; ++i)
+        {
+            set(p, ("node" + std::to_string(i) + "X").c_str(), 0.5f);
+            set(p, ("node" + std::to_string(i) + "Y").c_str(), nodeY);
+        }
+        auto state = p.copyPannerState();
+        state.setProperty("dspRevision", revision, nullptr);
+        require(p.replacePannerState(state), "select stored DSP revision for impulse fixture");
+        p.prepareToPlay(rate, rate / 10);
+        juce::AudioBuffer<float> block(2, rate / 10);
+        block.clear();
+        block.setSample(0, 0, 0.2f);
+        block.setSample(1, 0, 0.2f);
+        process(p, block);
+        const auto* channel = block.getReadPointer(0);
+        const auto first = std::find_if(channel, channel + block.getNumSamples(),
+                                        [](float x) { return std::abs(x) > 1e-5f; });
+        return static_cast<int>(first - channel);
+    };
+    for (int hz : { 44100, 48000, 96000 })
+    {
+        require(std::abs(reflect(hz, 1.0f, 0.0f, 3) - hz * 0.005f) < 1.1f, "corrected upper node arrives at 5 ms");
+        require(std::abs(reflect(hz, 1.0f, 1.0f, 3) - hz * 0.045f) < 1.1f, "corrected far node arrives at 45 ms");
+        require(std::abs(reflect(hz, -1.0f, 1.0f, 3) - hz * 0.005f) < 1.1f, "corrected lower node arrives at 5 ms");
+        require(std::abs(reflect(hz, 1.0f, 0.0f, 2) - hz * 0.045f) < 1.1f, "RC2 geometry still matches saved projects");
+    }
+
+    auto measure = [](int revision, float wetOnly, float er)
+    {
+        GettoneSpacePannerProcessor p;
+        set(p, "erLevel", er);
+        set(p, "sendMode", wetOnly);
+        set(p, "revSize", 0.1f);
+        for (int i = 1; i <= 4; ++i)
+        {
+            set(p, ("node" + std::to_string(i) + "X").c_str(), 0.5f);
+            set(p, ("node" + std::to_string(i) + "Y").c_str(), 0.5f);
+        }
+        auto state = p.copyPannerState();
+        state.setProperty("dspRevision", revision, nullptr);
+        require(p.replacePannerState(state), "set DSP revision for coherent ER fixture");
+        constexpr int fs = 48000, blockSize = 128;
+        p.prepareToPlay(fs, blockSize);
+        juce::AudioBuffer<float> block(2, blockSize);
+        float peak = 0.0f;
+        for (int n = 0; n < fs / 2; n += blockSize)
+        {
+            for (int i = 0; i < blockSize; ++i)
+                for (int ch = 0; ch < 2; ++ch)
+                    block.setSample(ch, i, 0.65f * std::sin(juce::MathConstants<double>::twoPi * 1000.0 * (n + i) / fs));
+            process(p, block);
+            if (n > 512) peak = std::max(peak, block.getMagnitude(0, 0, blockSize));
+        }
+        return peak;
+    };
+    require(measure(2, 0.0f, 1.0f) > 1.19f, "RC2 keeps its original coherent ER increase");
+    require(std::abs(measure(3, 0.0f, 1.0f) - 0.65f) < 1e-4f, "new early reflection budget preserves input peak for a coherent sum");
+    require(std::abs(measure(3, 0.0f, 0.0f) - 0.65f) < 1e-6f, "zero ER keeps direct path unity");
+    require(measure(2, 1.0f, 1.0f) == measure(3, 1.0f, 1.0f), "SEND excludes coherent dry attenuation");
+
+    for (double rate : { 44100.0, 48000.0, 96000.0, 192000.0 })
+    {
+        ssp::ReflectionTapSlew tap;
+        const float initial = static_cast<float>((5.0 + 40.0 * std::sqrt(2.0) * 0.1) * rate / 1000.0);
+        const float distant = static_cast<float>((5.0 + 40.0 * std::sqrt(2.0) * 1.5) * rate / 1000.0);
+        float previous = tap.next(initial);
+        require(previous == initial, "tap initializes at geometric target without ramping from zero");
+        const int roomRamp = static_cast<int>(0.020 * rate);
+        const int sampleLimit = static_cast<int>(0.180 * rate);
+        for (int i = 0; i < sampleLimit; ++i)
+        {
+            const float coefficient = std::min(1.0f, static_cast<float>(i + 1) / roomRamp);
+            const float time = tap.next(initial + (distant - initial) * coefficient);
+            const float step = 1.0f - (time - previous);
+            require(step >= 0.499f && step <= 1.501f, "reflection read head strictly advances");
+            previous = time;
+        }
+        require(std::abs(previous - distant) < 0.003f, "worst room jump settles within 180 ms");
+        tap.reset();
+        require(tap.next(initial) == initial, "tap reset starts at current geometry");
+    }
+    std::cout << "PASS corrected/RC2 reflection geometry, coherent peak budget, SEND and bounded delay motion\n";
+}
+
+void checkSparseStateAndLegacyTail()
+{
+    GettoneSpacePannerProcessor p;
+    const auto original = p.copyPannerState();
+    require(static_cast<int>(original.getProperty("dspRevision")) == 3, "new states use corrected reflection revision");
+    set(p, "posZ", 0.91f);
+    set(p, "outGain", 12.0f);
+    set(p, "erLevel", 0.73f);
+    juce::ValueTree partial("PARAMETERS");
+    juce::ValueTree child("PARAM");
+    child.setProperty("id", "posX", nullptr);
+    child.setProperty("value", 0.45f, nullptr);
+    partial.appendChild(child, nullptr);
+    require(p.replacePannerState(partial), "accept historical sparse state deterministically");
+    require(p.treeState.getRawParameterValue("posZ")->load() == 0.0f, "missing depth reverts to factory");
+    require(p.treeState.getRawParameterValue("outGain")->load() == 0.0f, "missing gain cannot leak across presets");
+    require(p.treeState.getRawParameterValue("erLevel")->load() == 0.5f, "missing legacy ER keeps legacy default");
+    require(!p.copyPannerState().hasProperty("dspRevision"), "unversioned state remains unversioned");
+    const auto valid = p.copyPannerState();
+    for (const auto* invalid : { "garbage1", "nan", "100", "0.5oops", "inf", "1e", "1e1000" })
+    {
+        auto wrong = partial.createCopy();
+        wrong.getChild(0).setProperty("value", invalid, nullptr);
+        require(!p.replacePannerState(wrong), "reject malformed known parameter value");
+        require(p.copyPannerState().isEquivalentTo(valid), "failed partial load leaves current state unchanged");
+    }
+    for (const auto* tag : { "4", "19", "-1", "3tail" })
+    {
+        auto wrong = partial.createCopy();
+        wrong.setProperty("dspRevision", tag, nullptr);
+        require(!p.replacePannerState(wrong), "future or malformed DSP revision rejected");
+        require(p.copyPannerState().isEquivalentTo(valid), "failed revision check leaves current state unchanged");
+    }
+    auto duplicate = partial.createCopy();
+    duplicate.appendChild(child.createCopy(), nullptr);
+    require(!p.replacePannerState(duplicate), "reject duplicate recognized parameter");
+    require(p.copyPannerState().isEquivalentTo(valid), "duplicate load leaves current state unchanged");
+
+    set(p, "posZ", 1.0f);
+    set(p, "sendMode", 1.0f);
+    p.prepareToPlay(48000, 128);
+    juce::AudioBuffer<float> audio(2, 128);
+    float sustained = 0.0f;
+    for (int i = 0; i < 375; ++i)
+    {
+        audio.clear();
+        if (i == 0)
+        {
+            audio.setSample(0, 0, 0.18f);
+            audio.setSample(1, 0, 0.18f);
+        }
+        process(p, audio);
+        if (i > 120) sustained = std::max(sustained, audio.getMagnitude(0, 0, 128));
+    }
+    require(sustained > 1e-5f, "1.1.1 path produces audible decay after dry input");
+    require(p.getTailLengthSeconds() == ssp::SpatialEngine::tailSeconds, "legacy tail advertised to host");
+    std::cout << "PASS deterministic sparse presets, atomic invalid rejection and legacy tail reporting\n";
+}
+
 void checkPresetActions()
 {
     GettoneSpacePannerProcessor processor;
@@ -330,6 +481,8 @@ int main()
     checkState();
     checkPresetActions();
     checkSmoothing();
+    checkSpatialCorrection();
+    checkSparseStateAndLegacyTail();
     checkBlockInvariance();
     checkStress();
 }

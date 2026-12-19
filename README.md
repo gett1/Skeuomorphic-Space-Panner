@@ -1,8 +1,8 @@
 # Skeuomorphic Space Panner
 
-**Sorgenti FREE 1.2.0 RC2.** [Changelog](CHANGELOG_1.2.0_ALPHA.md) e [audit, misure e procedure QA](qa/dsp/README.md).
+**Sorgenti FREE 1.2.0 RC3.** [Changelog](CHANGELOG_1.2.0_ALPHA.md) e [audit, misure e procedure QA](qa/dsp/README.md).
 
-L’Update Checker continua a indicare **FREE 1.1.1** come versione stabile. La 1.2.0 RC2 è una release candidate e non viene annunciata come aggiornamento stabile. Consulta il [changelog](CHANGELOG_1.1.1_UPDATE_CHECKER.md) e le [istruzioni di pubblicazione](PUBBLICAZIONE_AGGIORNAMENTI.md).
+L’Update Checker continua a indicare **FREE 1.1.1** come versione stabile. La 1.2.0 RC3 è una release candidate e non viene annunciata come aggiornamento stabile. Consulta il [changelog](CHANGELOG_1.1.1_UPDATE_CHECKER.md) e le [istruzioni di pubblicazione](PUBBLICAZIONE_AGGIORNAMENTI.md).
 
 Skeuomorphic Space Panner è un plug-in audio di Giuseppe “Gettone” Ambrosino (gett1), scritto in C++ con JUCE. Il pad controlla panorama stereo, altezza percepita e profondità. Il pannello ADV permette di regolare le prime riflessioni della stanza virtuale.
 
@@ -30,9 +30,11 @@ Chiudi la DAW prima di installare o aggiornare. Su Windows il setup conserva il 
 
 Il controllo aggiornamenti consulta il [manifest pubblico](update.json) e rimanda a Gumroad; non installa automaticamente nuovi binari.
 
-## Sorgenti 1.2.0 RC2
+## Sorgenti 1.2.0 RC3
 
-La RC2 introduce il nuovo motore per le nuove istanze e mantiene il DSP precedente quando si richiamano stati legacy. Corregge il ripristino del preset Default e l’indicazione del nome dopo il salvataggio. Il manifest aggiornamenti e i link di distribuzione non vengono cambiati dalle build QA. Le build macOS di controllo eseguono installazione su macOS Intel e Apple Silicon, Audio Unit e VST3; le immagini e le texture nella repository sono risorse neutre, non la grafica della distribuzione. Gli installer senza Developer ID non sono notarizzati; consultare la guida macOS prima di aprirli.
+Il motore corretto è usato dalle nuove istanze e dal richiamo esplicito di Default. Gli stati salvati con RC2 e quelli della FREE 1.1.1 conservano il motore originale. La RC3 allinea il verticale del pad con le prime riflessioni, impedisce il moto all’indietro dei tap durante automazioni rapide e compensa la somma coerente di diretto e prime riflessioni senza introdurre un limiter. Riverbero, EQ e gain creativi possono ancora superare 0 dBFS: lascia margine prima dello stadio successivo.
+
+Le risorse pubbliche per la compilazione restano neutre. I pacchetti macOS di controllo verificano installazione, Audio Unit e VST3 su Intel e Apple Silicon; questo non equivale a una prova in tutti gli host. Gli installer macOS non hanno Developer ID e non sono notarizzati; consultare la guida prima dell’apertura.
 
 ## Risorse per compilare
 

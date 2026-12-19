@@ -228,7 +228,7 @@ GettoneSpacePannerEditor::GettoneSpacePannerEditor(GettoneSpacePannerProcessor& 
     setResizable(true, true);
     setResizeLimits(500, 400, 1200, 960);
     updateControls = std::make_unique<gett1::updates::UpdateNotificationComponent>(
-        JucePlugin_VersionString "-rc2", pixelTypeface(), ivory, brass);
+        JucePlugin_VersionString "-rc3", pixelTypeface(), ivory, brass);
     addAndMakeVisible(*updateControls);
     setSize(680, 520);
 

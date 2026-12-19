@@ -66,12 +66,13 @@ private:
     };
     float parameter(size_t index) const noexcept { return values[index]->load(std::memory_order_relaxed); }
     std::array<const std::atomic<float>*, parameterIds.size()> values {};
-    void processAlpha(juce::AudioBuffer<float>&) noexcept;
+    void processSpatial(juce::AudioBuffer<float>&, bool correctedReflections) noexcept;
     void updateMeters(const juce::AudioBuffer<float>&) noexcept;
     juce::ValueTree factoryPreset;
     ssp::SpatialEngine spatialEngine;
-    std::atomic<bool> legacyState { false };
-    bool processingLegacy = false;
+    enum class DspRevision : int { legacy = 0, rc2 = 2, corrected = 3 };
+    std::atomic<DspRevision> storedRevision { DspRevision::corrected };
+    DspRevision processingRevision = DspRevision::corrected;
 
     std::array<juce::dsp::StateVariableTPTFilter<float>, 2> elevationFilters;
     juce::dsp::ProcessorChain<juce::dsp::StateVariableTPTFilter<float>, juce::dsp::Reverb> fxChain;

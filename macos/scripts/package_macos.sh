@@ -56,7 +56,7 @@ pkgbuild --root "$root" --component-plist "$work/components.plist" \
 cat > "$work/Distribution.xml" <<XML
 <?xml version="1.0" encoding="utf-8"?>
 <installer-gui-script minSpecVersion="2">
-  <title>Skeuomorphic Space Panner $version RC2 — gett1</title>
+  <title>Skeuomorphic Space Panner $version RC3 — gett1</title>
   <options customize="never" require-scripts="false" hostArchitectures="$cpu"/>
   <allowed-os-versions><os-version min="12.0"/></allowed-os-versions>
   <domains enable_localSystem="true" enable_currentUserHome="false" enable_anywhere="false"/>
@@ -66,7 +66,7 @@ cat > "$work/Distribution.xml" <<XML
 </installer-gui-script>
 XML
 
-installer="$out/SkeuomorphicSpacePanner-$version-RC2-macOS-$label-Installer.pkg"
+installer="$out/SkeuomorphicSpacePanner-$version-RC3-macOS-$label-Installer.pkg"
 productbuild --distribution "$work/Distribution.xml" --package-path "$work" "$installer"
 pkgutil --payload-files "$work/payload.pkg" > "$out/installer-payload.txt"
 pkgutil --expand "$installer" "$work/expanded"

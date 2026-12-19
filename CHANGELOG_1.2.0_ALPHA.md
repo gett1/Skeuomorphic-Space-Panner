@@ -1,4 +1,13 @@
-# Skeuomorphic Space Panner FREE 1.2.0 RC2
+# Skeuomorphic Space Panner FREE 1.2.0 RC3
+
+## RC3
+
+- Allineato l’asse verticale delle prime riflessioni tra il pad e ADV.
+- Limitata la velocità di variazione dei tap per evitare lettura a ritroso durante movimenti rapidi.
+- Compensata la somma coerente di diretto e prime riflessioni, senza limiter né modifiche al Default neutro. Gain, EQ e ritorno late non hanno un tetto garantito di 0 dBFS.
+- Il nuovo DSP è usato in una nuova istanza o richiamando esplicitamente Default. Gli stati salvati con RC2 e FREE 1.1.1 conservano la risposta dei rispettivi motori.
+- Preset parziali completati in modo deterministico; valori noti malformati e revisioni sconosciute vengono respinti. La coda viene dichiarata anche in modalità compatibilità.
+- La RC3 non cambia il manifest stabile, che resta 1.1.1.
 
 ## RC2
 

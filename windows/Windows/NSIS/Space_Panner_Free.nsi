@@ -27,7 +27,7 @@ VIProductVersion "1.2.0.0"
 VIAddVersionKey /LANG=1040 "ProductName" "Skeuomorphic Space Panner FREE"
 VIAddVersionKey /LANG=1040 "CompanyName" "gett1"
 VIAddVersionKey /LANG=1040 "FileDescription" "Skeuomorphic Space Panner FREE - Setup Windows x64"
-VIAddVersionKey /LANG=1040 "FileVersion" "1.2.0-rc2"
+VIAddVersionKey /LANG=1040 "FileVersion" "1.2.0-rc3"
 VIAddVersionKey /LANG=1040 "LegalCopyright" "gett1"
 
 Var VstRoot
