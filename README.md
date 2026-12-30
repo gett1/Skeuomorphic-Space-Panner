@@ -14,7 +14,7 @@ The XY pad controls stereo balance and tone; use the mouse wheel to adjust depth
 | macOS 12+ (Apple Silicon and Intel) | VST3, AU, Standalone | [macOS guide](docs/Installazione_macOS.pdf) |
 
 ## Release status
-The source code is FREE 1.2.0 (based on RC8). Download delivery and the stable update manifest are managed separately; the update checker is not advanced until the matching distribution files are available. The redesigned external manual is included here; previously validated binaries contain the earlier embedded quick guide.
+The source code is FREE 1.2.0 (based on RC8). FREE 1.2.0 is available through the official Gumroad download page. The stable update manifest points to 1.2.0. The redesigned 13-page external manual is included here and in the delivery ZIPs; the current installer builds contain the earlier embedded quick guide.
 
 ## Build
 Public build artwork remains neutral, as in previous public source versions. The distributed plug-in uses the original artwork. Build with JUCE 8.0.16-security, CMake, MSVC x64 (Windows) and Xcode/Clang (macOS). See [Windows build](windows/Windows/Build-Windows.ps1) (script filename: `Build-Windows.ps1`) and [NSIS packaging](windows/Windows/NSIS/BUILD.md), or [macOS build instructions](macos/README_MACOS_IT.md). Use PowerShell 7 for the Windows loader verification. The Windows setup and macOS PKGs are not signed for distribution; macOS bundles are ad-hoc signed and not notarized. 

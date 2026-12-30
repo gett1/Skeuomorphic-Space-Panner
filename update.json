@@ -2,13 +2,14 @@
   "schemaVersion": 1,
   "product": "skeuomorphic-space-panner",
   "edition": "free",
-  "latestVersion": "1.1.1",
-  "releaseDate": "2026-12-14",
+  "latestVersion": "1.2.0",
+  "releaseDate": "2026-12-30",
   "channel": "stable",
   "downloadUrl": "https://gett1.gumroad.com/l/SkeuomorphicPannerunpluginVST3",
   "releaseNotes": [
-    "Improved numerical stability",
-    "Improved circular buffer safety",
-    "Integrated update checker"
+    "Automatable stereo Rotation and Spread",
+    "Directional early reflections and updated stereo engine",
+    "Windows loader and installer improvements",
+    "Redesigned user manual and native macOS installers"
   ]
 }
