@@ -38,6 +38,7 @@ public:
     bool savePresetFile(const juce::File&);
 
     juce::AudioProcessorValueTreeState treeState;
+    int reflectionRevision() const noexcept { return static_cast<int>(storedRevision.load()); }
     ssp::PadEditHost padEditHost;
     ssp::PadPreview padPreview;
 
@@ -59,20 +60,21 @@ public:
 
 private:
     juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout();
-    enum Parameter { posX, posY, depth, room, width, input, output, bypass, send, early, theme, firstNode };
-    static constexpr std::array<const char*, 19> parameterIds {
+    enum class DspRevision : int { legacy = 0, rc2 = 2, corrected = 3, directional = 4 };
+    enum Parameter { posX, posY, depth, room, width, input, output, bypass, send, early, theme, firstNode, rotateIndex = firstNode + 8, spreadIndex };
+    static constexpr std::array<const char*, 21> parameterIds {
         "posX", "posY", "posZ", "revSize", "width", "inGain", "outGain", "bypass", "sendMode", "erLevel", "theme",
-        "node1X", "node1Y", "node2X", "node2Y", "node3X", "node3Y", "node4X", "node4Y"
+        "node1X", "node1Y", "node2X", "node2Y", "node3X", "node3Y", "node4X", "node4Y", "rotation", "spread"
     };
     float parameter(size_t index) const noexcept { return values[index]->load(std::memory_order_relaxed); }
     std::array<const std::atomic<float>*, parameterIds.size()> values {};
-    void processSpatial(juce::AudioBuffer<float>&, bool correctedReflections) noexcept;
+    void processSpatial(juce::AudioBuffer<float>&, DspRevision revision) noexcept;
     void updateMeters(const juce::AudioBuffer<float>&) noexcept;
     juce::ValueTree factoryPreset;
     ssp::SpatialEngine spatialEngine;
-    enum class DspRevision : int { legacy = 0, rc2 = 2, corrected = 3 };
-    std::atomic<DspRevision> storedRevision { DspRevision::corrected };
-    DspRevision processingRevision = DspRevision::corrected;
+    ssp::StereoMotion legacyMotion;
+    std::atomic<DspRevision> storedRevision { DspRevision::directional };
+    DspRevision processingRevision = DspRevision::directional;
 
     std::array<juce::dsp::StateVariableTPTFilter<float>, 2> elevationFilters;
     juce::dsp::ProcessorChain<juce::dsp::StateVariableTPTFilter<float>, juce::dsp::Reverb> fxChain;

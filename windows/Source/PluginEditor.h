@@ -29,6 +29,8 @@ private:
     std::unique_ptr<gett1::updates::UpdateNotificationComponent> updateControls;
     juce::ToggleButton bypassButton{ "BYPASS" };
     juce::ComboBox presetSelector;
+    juce::TooltipWindow tips { this, 550 };
+    juce::TextButton manualButton { "?" };
     juce::TextButton savePresetButton{ "SAVE" };
 
     juce::Slider inGainSlider;
@@ -53,6 +55,8 @@ private:
     juce::TextButton advancedButton{ "ADVANCED" };
     bool isAdvancedPanelOpen = false;
 
+    juce::Slider rotationSlider, spreadSlider;
+    std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> rotationAttachment, spreadAttachment;
     juce::Slider erLevelSlider;
     std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> erLevelAttachment;
 

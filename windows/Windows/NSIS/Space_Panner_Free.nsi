@@ -17,7 +17,7 @@ RequestExecutionLevel admin
 !define BUNDLE_NAME "${PRODUCT}.vst3"
 !define BRAND_ICON "PlugIn.ico"
 
-Name "Skeuomorphic Space Panner FREE 1.2.0 RC2 - Setup di test"
+Name "Skeuomorphic Space Panner FREE 1.2.0"
 OutFile "${OUTPUT}"
 InstallDir "$COMMONFILES64\VST3\gett1\${PRODUCT}"
 Icon "${BRAND_ICON}"
@@ -27,7 +27,7 @@ VIProductVersion "1.2.0.0"
 VIAddVersionKey /LANG=1040 "ProductName" "Skeuomorphic Space Panner FREE"
 VIAddVersionKey /LANG=1040 "CompanyName" "gett1"
 VIAddVersionKey /LANG=1040 "FileDescription" "Skeuomorphic Space Panner FREE - Setup Windows x64"
-VIAddVersionKey /LANG=1040 "FileVersion" "1.2.0-rc3"
+VIAddVersionKey /LANG=1040 "FileVersion" "1.2.0"
 VIAddVersionKey /LANG=1040 "LegalCopyright" "gett1"
 
 Var VstRoot

@@ -34,6 +34,8 @@ ditto "$out/AU/$name.component" "$root/Library/Audio/Plug-Ins/Components/$name.c
 ditto "$out/VST3/$name.vst3" "$root/Library/Audio/Plug-Ins/VST3/$name.vst3"
 ditto "$out/Standalone/$name.app" "$root/Applications/$name.app"
 cp INSTALLAZIONE_MACOS.txt "$root/Library/Application Support/gett1/SpacePanner/"
+cp ../docs/Manual.pdf "$root/Library/Application Support/gett1/SpacePanner/Manual.pdf"
+cp ../docs/Installazione_macOS.pdf "$root/Library/Application Support/gett1/SpacePanner/Installazione_macOS.pdf"
 cp Resources/OFL.txt "$root/Library/Application Support/gett1/SpacePanner/PixelifySans-OFL.txt"
 
 # Disable relocation so an older copy elsewhere cannot redirect the installation.
@@ -56,7 +58,7 @@ pkgbuild --root "$root" --component-plist "$work/components.plist" \
 cat > "$work/Distribution.xml" <<XML
 <?xml version="1.0" encoding="utf-8"?>
 <installer-gui-script minSpecVersion="2">
-  <title>Skeuomorphic Space Panner $version RC3 — gett1</title>
+  <title>Skeuomorphic Space Panner FREE $version — gett1</title>
   <options customize="never" require-scripts="false" hostArchitectures="$cpu"/>
   <allowed-os-versions><os-version min="12.0"/></allowed-os-versions>
   <domains enable_localSystem="true" enable_currentUserHome="false" enable_anywhere="false"/>
@@ -66,7 +68,7 @@ cat > "$work/Distribution.xml" <<XML
 </installer-gui-script>
 XML
 
-installer="$out/SkeuomorphicSpacePanner-$version-RC3-macOS-$label-Installer.pkg"
+installer="$out/SkeuomorphicSpacePanner-$version-macOS-$label-Installer.pkg"
 productbuild --distribution "$work/Distribution.xml" --package-path "$work" "$installer"
 pkgutil --payload-files "$work/payload.pkg" > "$out/installer-payload.txt"
 pkgutil --expand "$installer" "$work/expanded"

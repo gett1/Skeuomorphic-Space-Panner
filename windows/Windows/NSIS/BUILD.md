@@ -1,4 +1,6 @@
-# Setup NSIS per Space Panner FREE 1.2.0
+# Setup NSIS per Space Panner FREE 1.2.0 RC8
+
+Usare Build-Windows.ps1: il gate Windows nativo verifica il manifest DLL ID 2 e LoadLibrary prima di compilare NSIS. Non utilizzare il vecchio installer Inno Setup.
 
 Compila il VST3 Release Windows x64. Esegui MakeNSIS 3.11 dalla cartella dello script e degli asset dell'icona.
 

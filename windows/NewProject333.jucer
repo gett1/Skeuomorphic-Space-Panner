@@ -2,7 +2,7 @@
 
 <JUCERPROJECT id="Aqip1z" name="GettoneSpacePanner_Hardware" projectType="audioplug" version="1.2.0" pluginManufacturerCode="Manu" pluginCode="Aqip"
               useAppConfig="0" addUsingNamespaceToJuceHeader="0" jucerFormatVersion="1"
-              pluginName="Skeuomorphic Panner"
+              pluginName="Skeuomorphic Space Panner"
               pluginVST3Category="Spatial,Tools" companyName="gett1" companyCopyright="gett1">
   <MAINGROUP id="UxU6za" name="GettoneSpacePanner_Hardware">
     <GROUP id="{3FD3F896-AC8C-AE8C-7A79-34984EF6C034}" name="Resources">

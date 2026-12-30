@@ -57,6 +57,7 @@ target_sources(SpacePanner PRIVATE
 # Tutti gli asset sono dentro la build, SENZA riferimenti al vecchio disco Windows.
 juce_add_binary_data(SpacePannerAssets
     SOURCES
+        ../docs/Manual.pdf
         Resources/PixelifySans.ttf
         Resources/anime.png
         Resources/beach.png

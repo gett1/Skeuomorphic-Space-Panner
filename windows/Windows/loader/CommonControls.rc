@@ -1,0 +1,2 @@
+// DLL isolation-aware activation context. Keep ID 2, not process-default ID 1.
+2 24 "CommonControls.manifest"

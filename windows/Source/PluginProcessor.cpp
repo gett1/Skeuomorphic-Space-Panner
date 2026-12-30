@@ -53,14 +53,14 @@ GettoneSpacePannerProcessor::GettoneSpacePannerProcessor()
     treeState(*this, nullptr, "PARAMETERS", createParameterLayout())
 #endif
 {
-    treeState.state.setProperty(dspRevisionProperty, static_cast<int>(DspRevision::corrected), nullptr);
+    treeState.state.setProperty(dspRevisionProperty, static_cast<int>(DspRevision::directional), nullptr);
     factoryPreset = treeState.copyState();
     for (size_t i = 0; i < values.size(); ++i) values[i] = treeState.getRawParameterValue(parameterIds[i]);
 }
 
 GettoneSpacePannerProcessor::~GettoneSpacePannerProcessor() {}
 
-const juce::String GettoneSpacePannerProcessor::getName() const { return "Gettone Space Panner"; }
+const juce::String GettoneSpacePannerProcessor::getName() const { return JucePlugin_Name; }
 bool GettoneSpacePannerProcessor::acceptsMidi() const { return false; }
 bool GettoneSpacePannerProcessor::producesMidi() const { return false; }
 bool GettoneSpacePannerProcessor::isMidiEffect() const { return false; }
@@ -73,7 +73,12 @@ double GettoneSpacePannerProcessor::getTailLengthSeconds() const
 int GettoneSpacePannerProcessor::getNumPrograms() { return 1; }
 int GettoneSpacePannerProcessor::getCurrentProgram() { return 0; }
 void GettoneSpacePannerProcessor::setCurrentProgram(int) {}
-const juce::String GettoneSpacePannerProcessor::getProgramName(int) { return {}; }
+const juce::String GettoneSpacePannerProcessor::getProgramName(int index)
+{
+    if (index == 0)
+        return "Default";
+    return {};
+}
 void GettoneSpacePannerProcessor::changeProgramName(int, const juce::String&) {}
 void GettoneSpacePannerProcessor::releaseResources() { prepared = false; }
 
@@ -81,6 +86,7 @@ void GettoneSpacePannerProcessor::clearDspState() noexcept
 {
     if (!prepared) return;
     spatialEngine.reset();
+    legacyMotion.reset();
     delayBuffer.clear();
     delayWritePosition = 0;
     for (auto& filter : elevationFilters) filter.reset();
@@ -148,8 +154,8 @@ bool GettoneSpacePannerProcessor::replacePannerState(const juce::ValueTree& stat
 {
     if (!state.hasType(treeState.state.getType())) return false;
     const auto tag = state.getProperty(dspRevisionProperty, 0).toString().trim();
-    if (tag != "0" && tag != "1" && tag != "2" && tag != "3") return false;
-    const auto revision = tag == "3" ? DspRevision::corrected : tag == "2" ? DspRevision::rc2 : DspRevision::legacy;
+    if (tag != "0" && tag != "1" && tag != "2" && tag != "3" && tag != "4") return false;
+    const auto revision = tag == "4" ? DspRevision::directional : tag == "3" ? DspRevision::corrected : tag == "2" ? DspRevision::rc2 : DspRevision::legacy;
     auto restored = state.createCopy();
     // APVTS otherwise leaves missing parameters at their values from the
     // current instance. Complete sparse presets from the correct factory
@@ -256,6 +262,8 @@ juce::AudioProcessorValueTreeState::ParameterLayout GettoneSpacePannerProcessor:
     juce::StringArray themes = { "Kawaii", "Dark Garage", "Tropical Beach", "Cosmic Void", "Vintage Wood Room" };
     params.push_back(std::make_unique<juce::AudioParameterChoice>("theme", "Vibe", themes, 0));
 
+    params.push_back(std::make_unique<juce::AudioParameterFloat>("rotation", "Rotation", -45.0f, 45.0f, 0.0f));
+    params.push_back(std::make_unique<juce::AudioParameterFloat>("spread", "Spread", 0.0f, 1.0f, 0.0f));
     return { params.begin(), params.end() };
 }
 
@@ -275,6 +283,7 @@ void GettoneSpacePannerProcessor::prepareToPlay(double sampleRate, int samplesPe
     spec.numChannels = getTotalNumOutputChannels();
 
     spatialEngine.prepare(sampleRate);
+    legacyMotion.prepare(sampleRate);
     processingRevision = storedRevision.load(std::memory_order_acquire);
     fxChain.prepare(spec);
 
@@ -306,13 +315,13 @@ void GettoneSpacePannerProcessor::prepareToPlay(double sampleRate, int samplesPe
     prepared = true;
 }
 
-void GettoneSpacePannerProcessor::processSpatial(juce::AudioBuffer<float>& buffer, bool correctedReflections) noexcept
+void GettoneSpacePannerProcessor::processSpatial(juce::AudioBuffer<float>& buffer, DspRevision revision) noexcept
 {
     const auto [x, y] = getPadPosition();
     const float themeValue = parameter(theme);
     ssp::SpatialEngine::Controls controls {
         x, y, parameter(depth), parameter(room), parameter(width), parameter(input), parameter(output),
-        parameter(bypass), parameter(send), parameter(early), {}, 0, correctedReflections
+        parameter(bypass), parameter(send), parameter(early), {}, 0, parameter(rotateIndex), parameter(spreadIndex), revision == DspRevision::directional, revision != DspRevision::rc2
     };
 
     using ssp_safety::inRange;
@@ -321,6 +330,7 @@ void GettoneSpacePannerProcessor::processSpatial(juce::AudioBuffer<float>& buffe
         || !inRange(controls.width, 0.0f, 1.0f) || !inRange(controls.inputDb, -24.0f, 24.0f)
         || !inRange(controls.outputDb, -24.0f, 24.0f) || !inRange(controls.bypass, 0.0f, 1.0f)
         || !inRange(controls.send, 0.0f, 1.0f) || !inRange(controls.reflections, 0.0f, 1.0f)
+        || !inRange(controls.rotationDegrees,-45.f,45.f) || !inRange(controls.stereoSpread,0.f,1.f)
         || !inRange(themeValue, 0.0f, 4.0f))
     {
         failClosed(buffer, false);
@@ -373,7 +383,7 @@ void GettoneSpacePannerProcessor::processBlock(juce::AudioBuffer<float>& buffer,
     }
     if (revision != DspRevision::legacy)
     {
-        processSpatial(buffer, revision == DspRevision::corrected);
+        processSpatial(buffer, revision);
         return;
     }
 
@@ -546,6 +556,13 @@ void GettoneSpacePannerProcessor::processBlock(juce::AudioBuffer<float>& buffer,
     fxChain.template get<1>().process(context);
     if (!safeBlock(buffer)) { failClosed(buffer); return; }
     buffer.applyGain(juce::Decibels::decibelsToGain(outGainDB));
+    const float degrees=parameter(rotateIndex), spread=parameter(spreadIndex);
+    if (!ssp_safety::inRange(degrees,-45.f,45.f) || !ssp_safety::inRange(spread,0.f,1.f))
+    { failClosed(buffer,false); return; }
+    legacyMotion.target(degrees,spread);
+    auto* ml=buffer.getWritePointer(0);
+    auto* mr=buffer.getWritePointer(1);
+    for(int i=0;i<buffer.getNumSamples();++i) legacyMotion.process(ml[i],mr[i]);
     // Critical: check BEFORE the limiter. SSE clipping can turn NaN into +1.
     if (!safeBlock(buffer)) { failClosed(buffer); return; }
     safetyLimiter.process(context);

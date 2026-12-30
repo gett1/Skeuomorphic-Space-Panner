@@ -226,10 +226,51 @@ GettoneSpacePannerEditor::GettoneSpacePannerEditor(GettoneSpacePannerProcessor& 
     erLevelSlider.setVisible(true);
     erLevelAttachment = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment>(audioProcessor.treeState, "erLevel", erLevelSlider);
 
+    setupSlider(rotationSlider, 0.0);
+    setupSlider(spreadSlider, 0.0);
+    using Link = juce::AudioProcessorValueTreeState::SliderAttachment;
+    rotationAttachment = std::make_unique<Link>(audioProcessor.treeState, "rotation", rotationSlider);
+    spreadAttachment = std::make_unique<Link>(audioProcessor.treeState, "spread", spreadSlider);
+    rotationSlider.setName("Rotation");
+    spreadSlider.setName("Spread");
+    rotationSlider.setTooltip("Rotate the stereo image. Positive values move a centred source to the right.");
+    spreadSlider.setTooltip("Add frequency-dependent stereo width. Double-click to reset.");
+    rotationSlider.textFromValueFunction = [](double d) { return juce::String(d, 1) + " deg"; };
+    spreadSlider.textFromValueFunction = [](double d) { return juce::String(100*d, 1) + "%"; };
+    addAndMakeVisible(manualButton);
+    manualButton.setColour(juce::TextButton::buttonColourId, juce::Colours::transparentBlack);
+    manualButton.setColour(juce::TextButton::textColourOffId, ivory);
+    manualButton.setTitle("User manual");
+    manualButton.setTooltip("Open the user manual (PDF)");
+    manualButton.onClick = [] {
+        auto appData = juce::File::getSpecialLocation(juce::File::userApplicationDataDirectory);
+       #if JUCE_LINUX
+        const auto xdgConfigHome = juce::SystemStats::getEnvironmentVariable("XDG_CONFIG_HOME", {});
+        if (juce::File::isAbsolutePath(xdgConfigHome))
+            appData = juce::File(xdgConfigHome);
+       #endif
+        const auto dir = appData.getChildFile("gett1/Space Panner/Help");
+        const auto pdf = dir.getChildFile("Space Panner FREE 1.2.0.pdf");
+        if (dir.createDirectory().failed() ||
+            !pdf.replaceWithData(BinaryData::Manual_pdf, BinaryData::Manual_pdfSize) ||
+            !pdf.startAsProcess())
+            juce::AlertWindow::showMessageBoxAsync(juce::MessageBoxIconType::WarningIcon,
+                "User Manual", "Cannot open the PDF. Check folder permissions and your PDF viewer. "
+                "A copy is also included in the installer archive.");
+    };
+    revSizeSlider.setTooltip("Room size and reflection times. Double-click to reset.");
+    widthSlider.setTooltip("Stereo width of the late reverb");
+    erLevelSlider.setTooltip("At zero the four nodes are silent. Raise this level to hear them.");
+    advancedButton.setTooltip("Edit four early reflections");
+    sendModeButton.setTooltip("Remove the direct sound for use on a return track");
+    inGainSlider.setTooltip("Input gain in dB");
+    outGainSlider.setTooltip("Output gain in dB");
+    themeSelector.setTooltip("Room sound and artwork");
+    presetSelector.setTooltip("Default resets all controls and selects the latest engine");
     setResizable(true, true);
     setResizeLimits(500, 400, 1200, 960);
     updateControls = std::make_unique<gett1::updates::UpdateNotificationComponent>(
-        JucePlugin_VersionString "-rc3", pixelTypeface(), ivory, brass);
+        JucePlugin_VersionString, pixelTypeface(), ivory, brass);
     addAndMakeVisible(*updateControls);
     setSize(680, 520);
 
@@ -292,7 +333,7 @@ void GettoneSpacePannerEditor::paint(juce::Graphics& g)
         cursorCoreColor = accentColor;
     }
 
-    for (auto* knob : { &inGainSlider, &outGainSlider, &revSizeSlider, &widthSlider })
+    for (auto* knob : { &inGainSlider, &outGainSlider, &revSizeSlider, &widthSlider, &rotationSlider, &spreadSlider })
         knob->setColour(juce::Slider::rotarySliderFillColourId, accentColor);
 
     // AGGIORNAMENTO DINAMICO COLORI NUOVO SLIDER ER
@@ -362,13 +403,14 @@ void GettoneSpacePannerEditor::paint(juce::Graphics& g)
     drawScrew(mainPlate.getX() + margin, mainPlate.getBottom() - margin - screwSize, -0.6f);
     drawScrew(mainPlate.getRight() - margin - screwSize, mainPlate.getBottom() - margin - screwSize, 0.8f);
 
-    const juce::Rectangle<float> headerRail(38.0f, 30.0f, 576.0f, 34.0f);
+    const juce::Rectangle<float> headerRail(38.0f, 30.0f, 595.0f, 34.0f);
     g.setColour(plateShadow.withAlpha(0.55f));
     g.fillRoundedRectangle(headerRail, 5.0f);
     for (const auto& bounds : { juce::Rectangle<float>(185.0f, 35.0f, 152.0f, 24.0f),
                                 juce::Rectangle<float>(345.0f, 35.0f, 76.0f, 24.0f),
                                 juce::Rectangle<float>(429.0f, 35.0f, 118.0f, 24.0f),
-                                juce::Rectangle<float>(555.0f, 35.0f, 52.0f, 24.0f) })
+                                juce::Rectangle<float>(555.0f, 35.0f, 48.0f, 24.0f),
+                                juce::Rectangle<float>(609.0f, 35.0f, 24.0f, 24.0f) })
         drawFaceplate(g, bounds);
 
     drawCat(g, { 40.0f, 30.0f, 32.0f, 34.0f }, {});
@@ -487,6 +529,10 @@ void GettoneSpacePannerEditor::paint(juce::Graphics& g)
 
         const auto [curX, curY] = audioProcessor.getPadPosition();
         float curZ = audioProcessor.treeState.getRawParameterValue("posZ")->load();
+        g.setColour(ivory.withAlpha(0.55f));
+        const auto centre = scopeBounds.getCentre();
+        g.drawHorizontalLine(275, centre.x - 6, centre.x + 6);
+        g.drawVerticalLine(337, centre.y - 6, centre.y + 6);
         float baseSize = juce::jmap(curZ, 0.0f, 1.0f, 45.0f, 12.0f);
 
         float drawX = juce::jmap(curX, -1.0f, 1.0f, scopeBounds.getX(), scopeBounds.getRight());
@@ -497,6 +543,16 @@ void GettoneSpacePannerEditor::paint(juce::Graphics& g)
         g.setColour(cursorCoreColor.withMultipliedBrightness(1.0f - (curZ * 0.3f))); g.fillEllipse(drawX - (baseSize * 0.4f), drawY - (baseSize * 0.4f), baseSize * 0.8f, baseSize * 0.8f);
     }
     g.restoreState();
+    if (!isBypassed) {
+        const int depthPct = juce::roundToInt(100.0f * audioProcessor.treeState.getRawParameterValue("posZ")->load());
+        g.setColour(juce::Colours::black.withAlpha(0.55f));
+        g.fillRoundedRectangle(111.f, 454.f, 453.f, 18.f, 3.f);
+        g.setFont(pixel(13.f));
+        g.setColour(ivory);
+        g.drawText("X  PAN      Y  HEIGHT / TONE", 118, 454, 235, 18, juce::Justification::centredLeft);
+        g.setColour(accentColor);
+        g.drawText("Z  DEPTH   WHEEL   " + juce::String(depthPct) + "%", 350, 454, 207, 18, juce::Justification::centredRight);
+    }
 
     juce::ColourGradient glassGrad(juce::Colours::white.withAlpha(0.06f), screenArea.getX(), screenArea.getY(), juce::Colours::transparentWhite, screenArea.getRight(), screenArea.getBottom(), false);
     g.setGradientFill(glassGrad); g.fillRoundedRectangle(screenArea, 6.0f);
@@ -607,8 +663,34 @@ void GettoneSpacePannerEditor::paint(juce::Graphics& g)
         // Disegno Label Slider Sotto il riquadro
         g.setColour(juce::Colours::white.withAlpha(0.4f));
         g.setFont(pixel(11.0f));
-        g.drawText("EARLY REFLECTIONS MIX", advScreen.getX(), advScreen.getBottom() + 15, advScreen.getWidth(), 15, juce::Justification::centred, false);
+        const auto level = audioProcessor.treeState.getRawParameterValue("erLevel")->load();
+        const int rev = audioProcessor.reflectionRevision();
+        g.setFont(pixel(13.f));
+        g.setColour(level > 0 ? accentColor : ivory);
+        const auto caption = level > 0 ? "EARLY REFLECTIONS   " + juce::String(100 * level, 1) + "%"
+                                       : juce::String("ER OFF   /   RAISE MIX");
+        g.drawText(caption, advScreen.getX(), advScreen.getBottom() + 15, advScreen.getWidth(), 15, juce::Justification::centred, false);
 
+        g.setFont(pixel(12.f));
+        g.setColour(ivory);
+        juce::String info = rev == 4 ? "DRAG NODES   /   X STEERS L-R" : "CLASSIC ER   /   SAVED SESSION";
+        if (draggedNodeIndex > 0 && rev >= 3) {
+            const auto [sx, sy] = audioProcessor.getPadPosition();
+            const auto i = draggedNodeIndex - 1;
+            const auto distance = std::hypot((sx+1)*0.5f-nX[i], (1-sy)*0.5f-nY[i]);
+            const auto room = audioProcessor.treeState.getRawParameterValue("revSize")->load();
+            info = "NODE " + juce::String(i+1) + "   /   TARGET " + juce::String(5+40*room*distance, 1) + " ms";
+        }
+        g.drawText(info, 695, 113, 280, 17, juce::Justification::centred);
+        g.setColour(ivory);
+        g.setFont(pixel(13.f));
+        g.drawText("ROTATION", 702, 32, 90, 16, juce::Justification::centred);
+        g.drawText("SPREAD", 878, 32, 90, 16, juce::Justification::centred);
+        g.setColour(accentColor);
+        const auto angle = rotationSlider.getValue();
+        const auto sign = angle >= 0.05 ? "+" : "";
+        g.drawText(sign + juce::String(angle,1) + " deg", 702, 96, 90, 17, juce::Justification::centred);
+        g.drawText(juce::String(100*spreadSlider.getValue(),1) + "%", 878, 96, 90, 17, juce::Justification::centred);
         // Icone Procedurali Superiori
         juce::Rectangle<float> iconArea(advScreen.getX() + 90.0f, 40.0f, 100.0f, 80.0f);
         g.setColour(accentColor.withAlpha(0.9f));
@@ -678,7 +760,8 @@ void GettoneSpacePannerEditor::resized()
     place(themeSelector, { 185, 35, 152, 24 });
     place(bypassButton, { 345, 35, 76, 24 });
     place(presetSelector, { 429, 35, 118, 24 });
-    place(savePresetButton, { 555, 35, 52, 24 });
+    place(savePresetButton, { 555, 35, 48, 24 });
+    place(manualButton, { 609, 35, 24, 24 });
 
     place(inGainSlider, { 590, 105, 50, 50 });
     place(outGainSlider, { 590, 190, 50, 50 });
@@ -686,6 +769,10 @@ void GettoneSpacePannerEditor::resized()
     place(widthSlider, { 590, 360, 50, 50 });
     place(advancedButton, { 590, 415, 50, 22 });
     place(sendModeButton, { 590, 443, 50, 26 });
+    place(rotationSlider, { 722, 47, 50, 50 });
+    place(spreadSlider, { 898, 47, 50, 50 });
+    rotationSlider.setVisible(isAdvancedPanelOpen);
+    spreadSlider.setVisible(isAdvancedPanelOpen);
     place(erLevelSlider, { 705, 455, 260, 20 });
     erLevelSlider.setVisible(isAdvancedPanelOpen);
     if (updateControls)

@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<PARAMETERS dspRevision="4">
+  <PARAM id="bypass" value="0.0"/>
+  <PARAM id="erLevel" value="0.0"/>
+  <PARAM id="inGain" value="0.0"/>
+  <PARAM id="node1X" value="0.09999999403953552"/>
+  <PARAM id="node1Y" value="0.09999999403953552"/>
+  <PARAM id="node2X" value="0.8999999761581421"/>
+  <PARAM id="node2Y" value="0.09999999403953552"/>
+  <PARAM id="node3X" value="0.09999999403953552"/>
+  <PARAM id="node3Y" value="0.8999999761581421"/>
+  <PARAM id="node4X" value="0.8999999761581421"/>
+  <PARAM id="node4Y" value="0.8999999761581421"/>
+  <PARAM id="outGain" value="-4.0"/>
+  <PARAM id="posX" value="0.0"/>
+  <PARAM id="posY" value="0.0"/>
+  <PARAM id="posZ" value="0.04999999701976776"/>
+  <PARAM id="revSize" value="0.4999999701976776"/>
+  <PARAM id="rotation" value="0.0"/>
+  <PARAM id="sendMode" value="0.0"/>
+  <PARAM id="spread" value="0.4799999892711639"/>
+  <PARAM id="theme" value="1.0"/>
+  <PARAM id="width" value="1.0"/>
+</PARAMETERS>

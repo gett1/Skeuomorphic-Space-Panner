@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <JuceHeader.h>
 #include "DspSafety.h"
+#include "StereoMotion.h"
 
 namespace ssp
 {
@@ -38,6 +39,8 @@ public:
         float x, y, depth, room, width, inputDb, outputDb, bypass, send, reflections;
         std::array<float, 8> nodes;
         int theme;
+        float rotationDegrees = 0, stereoSpread = 0;
+        bool directional = false; // Revision 4 only.
         bool correctedReflections = true; // State revision 3; false preserves revision 2.
     };
 
@@ -46,6 +49,7 @@ public:
     void prepare(double newSampleRate)
     {
         sampleRate = static_cast<float>(newSampleRate);
+        image.prepare(newSampleRate);
         delay.setSize(2, static_cast<int>(std::ceil(newSampleRate * 0.1)) + 2);
         for (auto& ramp : ramps) ramp.reset(newSampleRate, 0.02);
         for (auto& ramp : motion) ramp.reset(newSampleRate, 0.15);
@@ -63,6 +67,7 @@ public:
 
     void reset() noexcept
     {
+        image.reset();
         delay.clear();
         reverb.reset();
         elevationLow.fill(0.0f);
@@ -76,6 +81,7 @@ public:
     bool process(juce::AudioBuffer<float>& buffer, const Controls& p) noexcept
     {
         updateTargets(p);
+        image.target(p.rotationDegrees,p.stereoSpread);
         auto* left = buffer.getWritePointer(0);
         auto* right = buffer.getWritePointer(1);
         auto* delayL = delay.getWritePointer(0);
@@ -100,14 +106,15 @@ public:
             delayR[writePosition] = directR;
 
             float earlyL = 0.0f, earlyR = 0.0f;
-            float earlyGainBound = 0.0f;
+            float earlyGainBound = 0.0f, rightBound = 0.0f;
             // ADV node coordinates increase down the screen; the XY pad's Y
             // increases upwards. Only newly created states correct the mapping.
             const float reflectionY = (1.0f + (p.correctedReflections ? -y : y)) * 0.5f;
             const float reflectionGain = ramps[reflections].getNextValue() / (4.0f * (1.0f + 1.5f * room));
             for (size_t node = 0; node < p.nodes.size(); node += 2)
             {
-                const float dx = (x + 1.0f) * 0.5f - motion[node + 2].getNextValue();
+                const float nodeX = motion[node + 2].getNextValue();
+                const float dx = (x + 1.0f) * 0.5f - nodeX;
                 const float dy = reflectionY - motion[node + 3].getNextValue();
                 auto& tap = reflectionTaps[node / 2];
                 if (reflectionGain == 0.0f)
@@ -124,9 +131,15 @@ public:
                     return false;
 
                 const float gain = (1.0f - std::min(1.0f, 0.7f * distance)) * reflectionGain;
-                earlyGainBound += gain;
-                earlyL += interpolate(delayL, read) * gain;
-                earlyR += interpolate(delayR, read) * gain;
+                // Absolute horizontal position steers each reflection. The two
+                // squared weights sum to 2. Never delay one ear or invert phase.
+                const float bias = p.directional ? 0.6f * (nodeX * 2.0f - 1.0f) : 0.0f;
+                const float gl = p.directional ? gain * std::sqrt(1.0f - bias) : gain;
+                const float gr = p.directional ? gain * std::sqrt(1.0f + bias) : gain;
+                earlyGainBound += gl;
+                rightBound += gr;
+                earlyL += interpolate(delayL, read) * gl;
+                earlyR += interpolate(delayR, read) * gr;
             }
             if (++writePosition == delaySize) writePosition = 0;
 
@@ -155,7 +168,7 @@ public:
             // > unity. This is linear gain allocation, not peak detection or
             // limiting, and is bypassed with ER off or on revision 2 recalls.
             // SEND has no direct contribution and therefore stays unscaled.
-            const float coherentSum = direct + earlyGainBound;
+            const float coherentSum = direct + std::max(earlyGainBound, rightBound);
             float processedL, processedR;
             if (p.correctedReflections && coherentSum > 1.0f)
             {
@@ -171,6 +184,7 @@ public:
                 processedR = (directR * direct + earlyR + (mid - side) * tail) * outputGain;
             }
 
+            image.process(processedL,processedR);
             if (!ssp_safety::safeSample(processedL) || !ssp_safety::safeSample(processedR))
                 return false;
             if (bypass != 1.0f)
@@ -267,6 +281,7 @@ private:
     std::array<float, 2> elevationLow {}, airLow {};
     std::array<ReflectionTapSlew, 4> reflectionTaps;
     juce::AudioBuffer<float> delay;
+    StereoMotion image;
     juce::Reverb reverb;
 };
 }
